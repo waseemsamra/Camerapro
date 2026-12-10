@@ -11,13 +11,13 @@ workflows:
           set -e
           SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           printf 'sdk.dir=%s\n' "$SDK_ROOT" > local.properties
-          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
-          curl --fail --location --retry 3 https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/prolens-gradle.zip
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          curl --fail --location --retry 3 https://services.gradle.org/distributions/gradle-8.11.1-bin.zip -o /tmp/prolens-gradle.zip
           unzip -q -o /tmp/prolens-gradle.zip -d /tmp/prolens-gradle
       - name: Compile installable debug APK
         script: |
           set -e
-          /tmp/prolens-gradle/gradle-8.9/bin/gradle :app:assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk ProLensAI.apk
+          /tmp/prolens-gradle/gradle-8.11.1/bin/gradle :app:assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ProLensAI-Ultra-v0.2.apk
     artifacts:
-      - ProLensAI.apk
+      - ProLensAI-Ultra-v0.2.apk
