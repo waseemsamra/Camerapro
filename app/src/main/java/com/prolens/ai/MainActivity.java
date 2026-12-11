@@ -149,13 +149,13 @@ public class MainActivity extends ComponentActivity {
   if(camera==null||capture==null){finishCapture("Original saved");processScene(original,"High contrast");return;}
   ExposureState e=camera.getCameraInfo().getExposureState();double step=e.getExposureCompensationStep().doubleValue();int base=e.getExposureCompensationIndex();
   if(!e.isExposureCompensationSupported()||step<=0){finishCapture("Original saved • tone mapped copy");processScene(original,"High contrast");return;}
-  int delta=Math.max(1,(int)Math.round(1.3/step));int low=Math.max(e.getExposureCompensationRange().getLower(),base-delta),high=Math.min(e.getExposureCompensationRange().getUpper(),base+delta);
+  int delta=Math.max(1,(int)Math.round(1.0/step));int low=Math.max(e.getExposureCompensationRange().getLower(),base-delta),high=Math.min(e.getExposureCompensationRange().getUpper(),base+delta);
   if(low>=base||high<=base){finishCapture("Original saved • tone mapped copy");processScene(original,"High contrast");return;}
   final java.io.File[] files=new java.io.File[2];
   try{files[0]=java.io.File.createTempFile("hdr-dark-",".jpg",getCacheDir());files[1]=java.io.File.createTempFile("hdr-light-",".jpg",getCacheDir());}
   catch(Exception ex){for(java.io.File f:files)if(f!=null)f.delete();finishCapture("Original saved");processScene(original,"High contrast");return;}
   Camera active=camera;ImageCapture shot=capture;status.setText("HDR • hold steady");
-  captureBracket(active,shot,low,files[0],()->captureBracket(active,shot,high,files[1],()->completeHdr(active,base,original,files,true,(low-base)*step,(high-base)*step),()->completeHdr(active,base,original,files,false,0,0)),()->completeHdr(active,base,original,files,false,0,0));
+  captureBracket(active,shot,low,files[0],()->captureBracket(active,shot,high,files[1],()->completeHdr(active,base,original,files,true,(low-base)*step,(high-base)*step),()->completeHdr(active,base,original,files,true,(low-base)*step,(high-base)*step)),()->completeHdr(active,base,original,files,false,0,0));
  }
  private void captureBracket(Camera active,ImageCapture shot,int ev,java.io.File file,Runnable ok,Runnable failed){
   if(isDestroyed()||camera!=active){failed.run();return;}
@@ -173,7 +173,7 @@ public class MainActivity extends ComponentActivity {
   if(isDestroyed()){for(java.io.File f:files)f.delete();return;}
   studioWorker.execute(()->{Bitmap a=null,b=null,c=null,out=null;int hdrFrames=1;boolean merged=false;
    try{int budget=photoBudget();a=PhotoStudio.load(getApplicationContext(),original,budget);
-    if(usable){try{b=PhotoStudio.load(getApplicationContext(),Uri.fromFile(files[0]),budget);c=PhotoStudio.load(getApplicationContext(),Uri.fromFile(files[1]),budget);SceneProcessor.HdrResult result=SceneProcessor.mergeDetailed(a,b,c,lowEv,highEv);out=result.image;hdrFrames=result.frames;merged=out!=null;}catch(Exception|OutOfMemoryError ignored){}}
+    if(usable){try{b=PhotoStudio.load(getApplicationContext(),Uri.fromFile(files[0]),budget);if(files[1].length()>0){try{c=PhotoStudio.load(getApplicationContext(),Uri.fromFile(files[1]),budget);}catch(Exception ignored){}}SceneProcessor.HdrResult result=SceneProcessor.mergeDetailed(a,b,c,lowEv,highEv);out=result.image;hdrFrames=result.frames;merged=out!=null;}catch(Exception|OutOfMemoryError ignored){}}
     if(b!=null){b.recycle();b=null;}if(c!=null){c.recycle();c=null;}
     if(out==null)out=SceneProcessor.adaptive(a,"High contrast");Bitmap corrected=PortraitProcessor.enhance(out,"High contrast");out.recycle();out=corrected;PhotoStudio.save(getApplicationContext(),out,merged?"ProLens_HDR":"ProLens_HDR_ToneMapped");
     final boolean fused=merged;final int fusedFrames=hdrFrames;runOnUiThread(()->{if(!isDestroyed()){String msg=fused?fusedFrames+"-exposure HDR copy saved":"Single-frame HDR tone map • bracket rejected";if(!busy)status.setText(msg);Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}});

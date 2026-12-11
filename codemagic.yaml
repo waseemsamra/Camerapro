@@ -18,6 +18,6 @@ workflows:
         script: |
           set -e
           /tmp/prolens-gradle/gradle-8.11.1/bin/gradle :app:assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk ProLensAI-Studio-v0.4.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ProLensAI-Studio-v1.0-rc6.apk
     artifacts:
-      - ProLensAI-Studio-v0.4.apk
+      - ProLensAI-Studio-v1.0-rc6.apk

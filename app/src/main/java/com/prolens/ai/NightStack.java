@@ -20,7 +20,7 @@ final class NightStack {
     double score=cross/Math.sqrt(Math.max(1,na*nb));if(score>best){best=score;dx=sx;dy=sy;}
    }
    if(best<.52||Math.abs(dx)==range||Math.abs(dy)==range)return null;
-   return new Shift((int)Math.round(dx*w/(double)tw),(int)Math.round(dy*h/(double)th));
+   return SceneProcessor.refine(a,b,dx*w/(double)tw,dy*h/(double)th,.48);
   }finally{if(aa!=a)aa.recycle();if(bb!=b)bb.recycle();}
  }
  static Result combine(Bitmap a,Bitmap b,Bitmap c){
@@ -44,7 +44,7 @@ final class NightStack {
    Shift sh=align(ref,other);if(sh==null)return;
    int w=ref.getWidth(),h=ref.getHeight(),accepted=0;int[] rr=new int[w],oo=new int[w],aa=new int[w];
    for(int y=0;y<h;y++){int yy=y+sh.dy;if(yy<0||yy>=h)continue;ref.getPixels(rr,0,w,0,y,w,1);other.getPixels(oo,0,w,0,yy,w,1);image.getPixels(aa,0,w,0,y,w,1);
-    for(int x=0;x<w;x++){int xx=x+sh.dx;if(xx<0||xx>=w)continue;int p=rr[x],q=oo[xx],v=aa[x];double l=PhotoStudio.lum(p),diff=Math.abs(PhotoStudio.lum(q)-l);double t=18+Math.sqrt(Math.max(0,l))*1.4,conf=Math.max(0,1-diff/t);int weight=(int)Math.round(16*conf*conf);if(weight<2)continue;int pos=y*w+x,old=weights[pos]&255,total=old+weight;weights[pos]=(byte)total;accepted++;
+    for(int x=0;x<w;x++){int xx=x+sh.dx;if(xx<0||xx>=w)continue;int p=rr[x],q=oo[xx],v=aa[x];double l=PhotoStudio.lum(p),diff=Math.abs(PhotoStudio.lum(q)-l);double localEdge=Math.abs(PhotoStudio.lum(rr[Math.max(0,x-1)])-PhotoStudio.lum(rr[Math.min(w-1,x+1)]));double t=18+Math.sqrt(Math.max(0,l))*1.4,conf=Math.max(0,1-diff/t);if(localEdge>18)conf*=.72;int weight=(int)Math.round(16*conf*conf);if(weight<2)continue;int pos=y*w+x,old=weights[pos]&255,total=old+weight;weights[pos]=(byte)total;accepted++;
      aa[x]=Color.rgb((Color.red(v)*old+Color.red(q)*weight+total/2)/total,(Color.green(v)*old+Color.green(q)*weight+total/2)/total,(Color.blue(v)*old+Color.blue(q)*weight+total/2)/total);
     }image.setPixels(aa,0,w,0,y,w,1);
    }if(accepted>0)frames++;

@@ -18,7 +18,8 @@ final class SceneProcessor {
  }
  static final double[] LIN=new double[256];static{for(int i=0;i<256;i++){double s=i/255.0;LIN[i]=s<=.04045?s/12.92:Math.pow((s+.055)/1.055,2.4);}}
  static double luma(int c){return .2126*LIN[Color.red(c)]+.7152*LIN[Color.green(c)]+.0722*LIN[Color.blue(c)];}
- static int srgb(double l){l=Math.max(0,Math.min(1,l));return PhotoStudio.clamp(255*(l<=.0031308?12.92*l:1.055*Math.pow(l,1/2.4)-.055));}
+ static final int[] SRGB=new int[65536];static{for(int i=0;i<SRGB.length;i++){double l=i/65535.0;SRGB[i]=PhotoStudio.clamp(255*(l<=.0031308?12.92*l:1.055*Math.pow(l,1/2.4)-.055));}}
+ static int srgb(double l){return SRGB[(int)Math.round(65535*Math.max(0,Math.min(1,l)))];}
  static double gain(Bitmap ref,Bitmap other,double expected,NightStack.Shift sh){
   int w=ref.getWidth(),h=ref.getHeight(),step=Math.max(3,Math.min(w,h)/100);double[] ratios=new double[(w/step+1)*(h/step+1)];int n=0;
   for(int y=0;y<h;y+=step)for(int x=0;x<w;x+=step){int xx=x+sh.dx,yy=y+sh.dy;if(xx<0||xx>=w||yy<0||yy>=h)continue;double a=luma(ref.getPixel(x,y)),b=luma(other.getPixel(xx,yy));if(a>.035&&a<.65&&b>.025&&b<.75)ratios[n++]=b/a;}
@@ -38,7 +39,7 @@ final class SceneProcessor {
    Bitmap small=Bitmap.createScaledBitmap(src,w,h,true);int[] pixels=new int[w*h];try{small.getPixels(pixels,0,w,0,0,w,h);}finally{if(small!=src)small.recycle();}
    float[] log=new float[pixels.length];gx=new float[pixels.length];gy=new float[pixels.length];valid=new boolean[pixels.length];
    for(int i=0;i<pixels.length;i++)log[i]=(float)Math.log(.005+luma(pixels[i]));
-   for(int y=1;y<h-1;y++)for(int x=1;x<w-1;x++){int i=y*w+x;double l=luma(pixels[i]);valid[i]=l>.009&&l<.93;gx[i]=log[i+1]-log[i-1];gy[i]=log[i+w]-log[i-w];}
+   for(int y=1;y<h-1;y++)for(int x=1;x<w-1;x++){int i=y*w+x;double l=luma(pixels[i]);valid[i]=l>.009&&l<.93&&luma(pixels[i-1])<.96&&luma(pixels[i+1])<.96&&luma(pixels[i-w])<.96&&luma(pixels[i+w])<.96;gx[i]=log[i+1]-log[i-1];gy[i]=log[i+w]-log[i-w];}
   }
  }
  static final class Match {int x,y;double score=-2;}
@@ -50,8 +51,14 @@ final class SceneProcessor {
   }return m;
  }
  static NightStack.Shift alignHdr(Bitmap a,Bitmap b){
-  Grid p=new Grid(a,180),q=new Grid(b,180);int radius=Math.min(9,Math.min(p.w,p.h)/7);Match coarse=search(p,q,0,0,radius);if(coarse.score<.48||Math.abs(coarse.x)==radius||Math.abs(coarse.y)==radius)return null;
-  Grid f=new Grid(a,540),g=new Grid(b,540);int cx=(int)Math.round(coarse.x*f.w/(double)p.w),cy=(int)Math.round(coarse.y*f.h/(double)p.h);Match fine=search(f,g,cx,cy,3);if(fine.score<.45)return null;
+  Grid p=new Grid(a,180),q=new Grid(b,180);int radius=Math.min(12,Math.min(p.w,p.h)/7);Match coarse=search(p,q,0,0,radius);if(coarse.score<.43||Math.abs(coarse.x)==radius||Math.abs(coarse.y)==radius)return null;
+  return refine(a,b,coarse.x*a.getWidth()/(double)p.w,coarse.y*a.getHeight()/(double)p.h,.45);
+ }
+ // Fine registration in two stages. A weak fine match is rejected rather than blurring the stack.
+ static NightStack.Shift refine(Bitmap a,Bitmap b,double dx,double dy,double minimum){
+  Grid f=new Grid(a,540),g=new Grid(b,540);int cx=(int)Math.round(dx*f.w/a.getWidth()),cy=(int)Math.round(dy*f.h/a.getHeight());Match fine=search(f,g,cx,cy,5);if(fine.score<minimum)return null;
+  Grid u=new Grid(a,1080),v=new Grid(b,1080);int ux=(int)Math.round(fine.x*u.w/(double)f.w),uy=(int)Math.round(fine.y*u.h/(double)f.h);Match ultra=search(u,v,ux,uy,2);
+  if(ultra.score>=minimum)return new NightStack.Shift((int)Math.round(ultra.x*a.getWidth()/(double)u.w),(int)Math.round(ultra.y*a.getHeight()/(double)u.h));
   return new NightStack.Shift((int)Math.round(fine.x*a.getWidth()/(double)f.w),(int)Math.round(fine.y*a.getHeight()/(double)f.h));
  }
  static final class HdrResult {final Bitmap image;final int frames;final String detail;HdrResult(Bitmap image,int frames,String detail){this.image=image;this.frames=frames;this.detail=detail;}}

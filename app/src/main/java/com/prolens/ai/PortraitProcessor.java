@@ -47,8 +47,8 @@ final class PortraitProcessor {
     double lr=l,cr=r-l,cb=b-l,weight=1;
     for(int k=0;k<4;k++){int p=k==0?cur[Math.max(0,x-1)]:k==1?cur[Math.min(w-1,x+1)]:k==2?prev[x]:next[x];double pl=PhotoStudio.lum(p),ww=Math.max(0,1-Math.abs(pl-l)/26);lr+=pl*ww;cr+=(Color.red(p)-pl)*ww;cb+=(Color.blue(p)-pl)*ww;weight+=ww;}
     double smooth=lr/weight,edge=l-smooth,shadow=clamp((155-l)/130,0,1);
-    double denoise=(night?.62:hdr?.47:.30)*shadow,chrom=(night?.91:.76)*shadow;
-    double clean=l-edge*denoise+clamp(edge,-14,14)*.11*(1-shadow);
+    double detail=clamp((Math.abs(edge)-3)/11,0,1);double denoise=(night?.42:hdr?.28:.30)*shadow*(1-.75*detail),chrom=(night?.78:.62)*shadow;
+    double clean=l-edge*denoise+clamp(edge,-14,14)*(.09*(1-shadow)+.14*detail);
     double redChroma=(r-l)*(1-chrom)+cr/weight*chrom,blueChroma=(b-l)*(1-chrom)+cb/weight*chrom;
     r=clean+redChroma;b=clean+blueChroma;g=clean-(.2126*redChroma+.0722*blueChroma)/.7152;
     double mask=0,fix=0,lift=0;
