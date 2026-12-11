@@ -33,9 +33,9 @@ jobs:
       - name: Name APK for this build
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/ProLensAI-Studio-v0.5-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/ProLensAI-Studio-v0.6-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: ProLensAI-Studio-v0.5-${{ github.run_number }}-${{ github.run_attempt }}
+          name: ProLensAI-Studio-v0.6-${{ github.run_number }}-${{ github.run_attempt }}
           path: dist/*.apk
           if-no-files-found: error

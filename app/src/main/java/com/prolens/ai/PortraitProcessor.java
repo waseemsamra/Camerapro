@@ -1,0 +1,69 @@
+package com.prolens.ai;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Rect;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.face.*;
+import com.google.android.gms.tasks.Tasks;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+final class PortraitProcessor {
+ static final class Region {
+  double cx,cy,rx,ry,green,lift;
+  Region(double x,double y,double a,double b,double g,double l){cx=x;cy=y;rx=a;ry=b;green=g;lift=l;}
+ }
+ static double clamp(double x,double lo,double hi){return Math.max(lo,Math.min(hi,x));}
+ static List<Region> regions(Bitmap src){
+  List<Region> result=new ArrayList<>();Bitmap small=null;FaceDetector d=null;
+  try{
+   int w=src.getWidth(),h=src.getHeight();double scale=Math.min(1,960.0/Math.max(w,h));
+   small=Bitmap.createScaledBitmap(src,Math.max(1,(int)(w*scale)),Math.max(1,(int)(h*scale)),true);
+   d=FaceDetection.getClient(new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST).build());
+   List<Face> faces=Tasks.await(d.process(InputImage.fromBitmap(small,0)),5,TimeUnit.SECONDS);
+   double sx=w/(double)small.getWidth(),sy=h/(double)small.getHeight();
+   for(Face face:faces){
+    Rect r=face.getBoundingBox();double cx=r.exactCenterX()*sx,cy=r.exactCenterY()*sy,rx=r.width()*sx*.55,ry=r.height()*sy*.58;
+    if(rx<12||ry<12)continue;
+    double sum=0,cast=0;int n=0;int step=Math.max(2,(int)(rx/32));
+    for(int y=Math.max(0,(int)(cy-ry*.60));y<Math.min(h,cy+ry*.55);y+=step)for(int x=Math.max(0,(int)(cx-rx*.72));x<Math.min(w,cx+rx*.72);x+=step){
+     double xx=(x-cx)/rx,yy=(y-cy)/ry;if(xx*xx+yy*yy>.65)continue;
+     int c=src.getPixel(x,y),red=Color.red(c),g=Color.green(c),b=Color.blue(c);double l=PhotoStudio.lum(c);
+     if(l<25||l>220)continue;
+     sum+=l;cast+=g-(red*.60+b*.40);n++;
+    }
+    if(n>30){double mean=sum/n;double green=clamp((cast/n-3)*.78,0,40);double lift=clamp((125-mean)*.32,0,27);result.add(new Region(cx,cy,rx,ry,green,lift));}
+   }
+  }catch(Exception ignored){}finally{if(d!=null)d.close();if(small!=null&&small!=src)small.recycle();}
+  return result;
+ }
+ static Bitmap enhance(Bitmap src,String scene){
+  List<Region> faces=regions(src);int w=src.getWidth(),h=src.getHeight();Bitmap dst=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+  int[] prev=new int[w],cur=new int[w],next=new int[w],row=new int[w];src.getPixels(cur,0,w,0,0,w,1);System.arraycopy(cur,0,prev,0,w);src.getPixels(next,0,w,0,Math.min(1,h-1),w,1);
+  boolean night="Low light".equals(scene);boolean hdr="High contrast".equals(scene);
+  for(int y=0;y<h;y++){
+   for(int x=0;x<w;x++){
+    int c=cur[x];double r=Color.red(c),g=Color.green(c),b=Color.blue(c),l=PhotoStudio.lum(c);
+    double lr=l,cr=r-l,cb=b-l,weight=1;
+    for(int k=0;k<4;k++){int p=k==0?cur[Math.max(0,x-1)]:k==1?cur[Math.min(w-1,x+1)]:k==2?prev[x]:next[x];double pl=PhotoStudio.lum(p),ww=Math.max(0,1-Math.abs(pl-l)/26);lr+=pl*ww;cr+=(Color.red(p)-pl)*ww;cb+=(Color.blue(p)-pl)*ww;weight+=ww;}
+    double smooth=lr/weight,edge=l-smooth,shadow=clamp((155-l)/130,0,1);
+    double denoise=(night?.55:hdr?.43:.30)*shadow,chrom=(night?.88:.72)*shadow;
+    double clean=l-edge*denoise+clamp(edge,-14,14)*.11*(1-shadow);
+    double redChroma=(r-l)*(1-chrom)+cr/weight*chrom,blueChroma=(b-l)*(1-chrom)+cb/weight*chrom;
+    r=clean+redChroma;b=clean+blueChroma;g=clean-(.2126*redChroma+.0722*blueChroma)/.7152;
+    double mask=0,fix=0,lift=0;
+    for(Region f:faces){double xx=(x-f.cx)/f.rx,yy=(y-f.cy)/f.ry,q=xx*xx+yy*yy;double m=clamp((1-q)/.48,0,1);m=m*m*(3-2*m);if(m>mask){mask=m;fix=f.green*m;lift=f.lift*m;}}
+    // Local correction only: preserve green scenery and individual skin tones.
+    double visible=clamp((l-12)/45,0,1)*clamp((245-l)/65,0,1);
+    double local=clamp(g-(r*.60+b*.40)-2,0,55);
+    double corr=Math.min(fix+mask*local*.24,local*.85)*visible;
+    r+=corr*.53;g-=corr*.48;b+=corr*.43;
+    double exposure=lift*visible*clamp((205-l)/120,0,1);
+    if(night)exposure+=8*shadow*visible;
+    if(!hdr&&l>215)exposure-=Math.min(7,(l-215)*.15);
+    row[x]=Color.rgb(PhotoStudio.clamp(r+exposure),PhotoStudio.clamp(g+exposure),PhotoStudio.clamp(b+exposure));
+   }
+   dst.setPixels(row,0,w,0,y,w,1);int[] tmp=prev;prev=cur;cur=next;next=tmp;src.getPixels(next,0,w,0,Math.min(h-1,y+2),w,1);
+  }return dst;
+ }
+}
