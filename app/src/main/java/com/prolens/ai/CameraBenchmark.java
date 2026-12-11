@@ -21,8 +21,9 @@ final class CameraBenchmark {
  private final StringBuilder report=new StringBuilder();
  private volatile boolean canceled=false;private int stage,base,low,high;private double step;private boolean bracket;private long begin,captureEnd;private File[] files;private int count;
  private final long[] hdrAe=new long[3],hdrSettle=new long[3],hdrJpeg=new long[3];
- // Experimental direct light-first capture. Semantic file slots remain base/dark/light.
- private static final int[] HDR_ORDER={0,2,1};
+ // Restore the previous dark-first sequence while retaining semantic frame slots.
+ private static final int[] HDR_ORDER={0,1,2};
+ private long hdrBridge=-1;private boolean hdrBridgeConfirmed;
  CameraBenchmark(Activity a,Camera cam,ImageCapture cap,ExecutorService w,int budget,boolean front,Listener l){activity=a;camera=cam;capture=cap;worker=w;this.budget=budget;this.front=front;listener=l;executor=ContextCompat.getMainExecutor(a);}
  void start(){report.append("PROLENS AI CAMERA BENCHMARK\nBuild ").append(com.prolens.ai.BuildConfig.VERSION_NAME).append("\nRun ").append(run).append(" • ").append(front?"Front":"Rear").append(" camera • target 1×\nSame standard JPEG camera pipeline; flash off.\nMetrics are proxies, not a calibrated quality score.\n\n");
   try{camera.getCameraControl().enableTorch(false);ZoomState z=camera.getCameraInfo().getZoomState().getValue();if(z!=null){var f=camera.getCameraControl().setZoomRatio(Math.max(z.getMinZoomRatio(),Math.min(z.getMaxZoomRatio(),1f)));f.addListener(()->{try{f.get();prepareExposure();}catch(Exception e){failStart("Zoom could not be set");}},executor);}else prepareExposure();}catch(Exception e){failStart("Camera setup failed");}
@@ -31,7 +32,7 @@ final class CameraBenchmark {
  private void failStart(String msg){if(canceled)return;report.append(msg).append("\n");finish();}
  void cancel(){canceled=true;main.removeCallbacksAndMessages(null);try{camera.getCameraControl().setExposureCompensationIndex(base);}catch(Exception ignored){}}
  private void next(){if(canceled)return;if(stage>=MODES.length){finish();return;}
-  begin=SystemClock.elapsedRealtime();count=0;bracket=false;Arrays.fill(hdrAe,-1);Arrays.fill(hdrSettle,-1);Arrays.fill(hdrJpeg,-1);int n=stage==0?1:stage==1?3:stage==2?6:3;
+  begin=SystemClock.elapsedRealtime();count=0;bracket=false;Arrays.fill(hdrAe,-1);Arrays.fill(hdrSettle,-1);Arrays.fill(hdrJpeg,-1);hdrBridge=-1;hdrBridgeConfirmed=false;int n=stage==0?1:stage==1?3:stage==2?6:3;
   if(stage==1){try{ExposureState e=camera.getCameraInfo().getExposureState();step=e.getExposureCompensationStep().doubleValue();if(e.isExposureCompensationSupported()&&step>0){int d=Math.max(1,(int)Math.round(1.0/step));low=Math.max(e.getExposureCompensationRange().getLower(),base-d);high=Math.min(e.getExposureCompensationRange().getUpper(),base+d);bracket=low<base&&high>base;}}catch(Exception ignored){}if(!bracket)n=1;}
   files=new File[n];try{for(int i=0;i<n;i++)files[i]=File.createTempFile("bench-",".jpg",activity.getCacheDir());}catch(Exception e){clean(files);report.append(MODES[stage]).append(": temporary storage unavailable\n\n");stage++;main.post(this::next);return;}
   take(0);
@@ -39,7 +40,11 @@ final class CameraBenchmark {
  private void take(int position){if(canceled){clean(files);return;}if(position>=files.length){process();return;}
   final int slot=stage==1&&bracket?HDR_ORDER[position]:position;
   listener.progress("Benchmark "+(stage+1)+"/4 • "+MODES[stage]+" • frame "+(position+1)+"/"+files.length);
-  if(stage==1&&bracket&&position>0)requestBracket(position,slot);else shot(position,slot);
+  if(stage==1&&bracket&&position>0){if(slot==2)bridgeExposure(position,slot);else requestBracket(position,slot);}else shot(position,slot);
+ }
+ private void bridgeExposure(int position,int slot){
+  if(canceled){clean(files);return;}final long requested=SystemClock.elapsedRealtime();
+  try{var f=camera.getCameraControl().setExposureCompensationIndex(base);f.addListener(()->{if(canceled){clean(files);return;}try{f.get();hdrBridgeConfirmed=true;}catch(Exception ignored){}hdrBridge=SystemClock.elapsedRealtime()-requested;requestBracket(position,slot);},executor);}catch(Exception e){hdrBridge=SystemClock.elapsedRealtime()-requested;requestBracket(position,slot);}
  }
  private void requestBracket(int position,int slot){
   if(canceled){clean(files);return;}final long requested=SystemClock.elapsedRealtime();
@@ -53,7 +58,7 @@ final class CameraBenchmark {
   listener.progress("Benchmark "+(st+1)+"/4 • processing "+MODES[st]);
   try{worker.execute(()->{String line;try{line=analyze(st,n,batch,start,end,lo,hi,timing);}catch(Exception|OutOfMemoryError e){line=MODES[st]+": processing failed ("+e.getClass().getSimpleName()+")\n\n";}finally{clean(batch);}final String result=line;main.post(()->{if(canceled)return;report.append(result);stage++;main.postDelayed(this::next,450);});});}catch(Exception e){clean(batch);report.append(MODES[st]).append(": worker unavailable\n");finish();}
  }
- private String hdrTiming(){StringBuilder b=new StringBuilder("HDR capture timing (AE / settle / JPEG callback):");String[] names={"base","dark","light"};for(int i=0;i<files.length;i++){b.append("\n  ").append(names[i]).append(": ").append(ms(hdrAe[i])).append(" / ").append(ms(hdrSettle[i])).append(" / ").append(ms(hdrJpeg[i]));}if(files.length==3)b.append("\n  sequence: base → light → dark (direct; no neutral bridge)");return b.toString();}
+ private String hdrTiming(){StringBuilder b=new StringBuilder("HDR capture timing (AE / settle / JPEG callback):");String[] names={"base","dark","light"};for(int i=0;i<files.length;i++){b.append("\n  ").append(names[i]).append(": ").append(ms(hdrAe[i])).append(" / ").append(ms(hdrSettle[i])).append(" / ").append(ms(hdrJpeg[i]));}if(files.length==3)b.append("\n  sequence: base → dark → neutral bridge → light").append("\n  neutral bridge: ").append(ms(hdrBridge)).append(hdrBridgeConfirmed?" (confirmed)":" (not confirmed)").append("; separate from light AE");return b.toString();}
  private static String ms(long value){return value<0?"n/a":String.format(Locale.US,"%.2fs",value/1000.0);}
  private String analyze(int st,int n,File[] batch,long start,long end,double lo,double hi,String timing)throws Exception{
   if(n==0)return MODES[st]+": capture failed\n\n";
