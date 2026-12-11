@@ -47,8 +47,14 @@ final class PortraitProcessor {
     double lr=l,cr=r-l,cb=b-l,weight=1;
     for(int k=0;k<4;k++){int p=k==0?cur[Math.max(0,x-1)]:k==1?cur[Math.min(w-1,x+1)]:k==2?prev[x]:next[x];double pl=PhotoStudio.lum(p),ww=Math.max(0,1-Math.abs(pl-l)/26);lr+=pl*ww;cr+=(Color.red(p)-pl)*ww;cb+=(Color.blue(p)-pl)*ww;weight+=ww;}
     double smooth=lr/weight,edge=l-smooth,shadow=clamp((155-l)/130,0,1);
-    double detail=clamp((Math.abs(edge)-3)/11,0,1);double denoise=(night?.42:hdr?.28:.30)*shadow*(1-.75*detail),chrom=(night?.78:.62)*shadow;
-    double clean=l-edge*denoise+clamp(edge,-14,14)*(.09*(1-shadow)+.14*detail);
+    // Fused frames already suppress noise. Preserve coherent edges instead of smoothing them a second time.
+    double hEdge=Math.abs(PhotoStudio.lum(cur[Math.max(0,x-1)])-PhotoStudio.lum(cur[Math.min(w-1,x+1)]));
+    double vEdge=Math.abs(PhotoStudio.lum(prev[x])-PhotoStudio.lum(next[x]));
+    double structure=clamp((Math.max(hEdge,vEdge)-5)/18,0,1);
+    double detail=Math.max(structure,clamp((Math.abs(edge)-3)/11,0,1));
+    double denoise=(night?.32:hdr?.19:.30)*shadow*(1-.88*detail),chrom=(night?.72:.58)*shadow*(1-.35*structure);
+    double boost=(hdr?.16:night?.13:.09)*(1-.65*shadow)*structure;
+    double clean=l-edge*denoise+clamp(edge,-11,11)*(boost+.09*detail);
     double redChroma=(r-l)*(1-chrom)+cr/weight*chrom,blueChroma=(b-l)*(1-chrom)+cb/weight*chrom;
     r=clean+redChroma;b=clean+blueChroma;g=clean-(.2126*redChroma+.0722*blueChroma)/.7152;
     double mask=0,fix=0,lift=0;
@@ -68,6 +74,8 @@ final class PortraitProcessor {
     r+=cyan*.78;g-=cyan*.15;b-=cyan*.17;
     double exposure=lift*visible*clamp((205-l)/120,0,1);
     if(night)exposure+=10*shadow*visible;
+    // Soft toe lift in mixed lighting: retain true blacks, reduce crushed near-black areas.
+    if(mixed)exposure+=5.0*clamp(l/10,0,1)*clamp((52-l)/38,0,1);
     if(!hdr&&l>215)exposure-=Math.min(7,(l-215)*.15);
     row[x]=Color.rgb(PhotoStudio.clamp(r+exposure),PhotoStudio.clamp(g+exposure),PhotoStudio.clamp(b+exposure));
    }
