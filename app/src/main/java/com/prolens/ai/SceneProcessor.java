@@ -152,10 +152,28 @@ final class SceneProcessor {
  static void encodedRow(int[] pixels,double[] luma){for(int x=0;x<pixels.length;x++)luma[x]=PhotoStudio.lum(pixels[x]);}
  static double mix(int x,int y,int z,double wa,double wb,double wc,double gb,double gc,double denom){return (wa*LIN[x]+wb*LIN[y]/gb+wc*LIN[z]/gc)/denom;}
  // HDR registration uses log-luminance gradients rather than raw JPEG brightness.
+ // Registration-only low-pass pyramid. A direct bilinear resize from a full
+ // JPEG to a 180px grid samples too few source pixels and can alias fine texture.
+ // Repeated near-half reductions approximate an area filter; preserve the
+ // original capture and the existing alignment/scene rejection thresholds.
+ static Bitmap alignmentScale(Bitmap src,int w,int h){
+  Bitmap cur=src;
+  try{
+   while(cur.getWidth()>2*w||cur.getHeight()>2*h){
+    int nw=Math.max(w,(cur.getWidth()+1)/2),nh=Math.max(h,(cur.getHeight()+1)/2);
+    Bitmap next=Bitmap.createScaledBitmap(cur,nw,nh,true);
+    if(cur!=src&&cur!=next)cur.recycle();cur=next;
+   }
+   Bitmap out=Bitmap.createScaledBitmap(cur,w,h,true);
+   if(cur!=src&&cur!=out)cur.recycle();
+   cur=src;
+   return out;
+  }finally{if(cur!=src&&!cur.isRecycled())cur.recycle();}
+ }
  static final class Grid {
   final int w,h;final float[] gx,gy;final boolean[] valid;
   Grid(Bitmap src,int max){double scale=Math.min(1,max/(double)Math.max(src.getWidth(),src.getHeight()));w=Math.max(3,(int)Math.round(src.getWidth()*scale));h=Math.max(3,(int)Math.round(src.getHeight()*scale));
-   Bitmap small=Bitmap.createScaledBitmap(src,w,h,true);int[] pixels=new int[w*h];try{small.getPixels(pixels,0,w,0,0,w,h);}finally{if(small!=src)small.recycle();}
+   Bitmap small=alignmentScale(src,w,h);int[] pixels=new int[w*h];try{small.getPixels(pixels,0,w,0,0,w,h);}finally{if(small!=src)small.recycle();}
    float[] log=new float[pixels.length];double[] linear=new double[pixels.length];gx=new float[pixels.length];gy=new float[pixels.length];valid=new boolean[pixels.length];
    for(int i=0;i<pixels.length;i++){linear[i]=luma(pixels[i]);log[i]=(float)Math.log(.005+linear[i]);}
    for(int y=1;y<h-1;y++)for(int x=1;x<w-1;x++){int i=y*w+x;double l=linear[i];valid[i]=l>.009&&l<.93&&linear[i-1]<.96&&linear[i+1]<.96&&linear[i-w]<.96&&linear[i+w]<.96;gx[i]=log[i+1]-log[i-1];gy[i]=log[i+w]-log[i-w];}
@@ -183,7 +201,7 @@ final class SceneProcessor {
  static NightStack.Shift alignHdr(GridPyramid ap,GridPyramid bp,StringBuilder diagnostic){
   Bitmap a=ap.source,b=bp.source;
   Grid p=ap.at(180),q=bp.at(180);int radius=Math.min(12,Math.min(p.w,p.h)/7);Match coarse=search(p,q,0,0,radius);
-  diagnostic.append(String.format(java.util.Locale.US,"log180 %.2f (%d,%d)",coarse.score,coarse.x,coarse.y));
+  diagnostic.append(String.format(java.util.Locale.US,"AA log180 %.2f (%d,%d)",coarse.score,coarse.x,coarse.y));
   if(coarse.score>=.43&&Math.abs(coarse.x)<radius&&Math.abs(coarse.y)<radius){
    NightStack.Shift first=refine(ap,bp,coarse.x*a.getWidth()/(double)p.w,coarse.y*a.getHeight()/(double)p.h,.45);if(first!=null){diagnostic.append("; primary");return first;}diagnostic.append("; primary refinement rejected");
   }
