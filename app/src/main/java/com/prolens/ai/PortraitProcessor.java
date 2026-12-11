@@ -19,7 +19,7 @@ final class PortraitProcessor {
   try{
    int w=src.getWidth(),h=src.getHeight();double scale=Math.min(1,960.0/Math.max(w,h));
    small=Bitmap.createScaledBitmap(src,Math.max(1,(int)(w*scale)),Math.max(1,(int)(h*scale)),true);
-   d=FaceDetection.getClient(new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST).build());
+   d=FaceDetection.getClient(new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE).build());
    List<Face> faces=Tasks.await(d.process(InputImage.fromBitmap(small,0)),5,TimeUnit.SECONDS);
    double sx=w/(double)small.getWidth(),sy=h/(double)small.getHeight();
    for(Face face:faces){
@@ -40,24 +40,32 @@ final class PortraitProcessor {
  static Bitmap enhance(Bitmap src,String scene){
   List<Region> faces=regions(src);int w=src.getWidth(),h=src.getHeight();Bitmap dst=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
   int[] prev=new int[w],cur=new int[w],next=new int[w],row=new int[w];src.getPixels(cur,0,w,0,0,w,1);System.arraycopy(cur,0,prev,0,w);src.getPixels(next,0,w,0,Math.min(1,h-1),w,1);
-  boolean night="Low light".equals(scene);boolean hdr="High contrast".equals(scene);
+  boolean mixed="Mixed light".equals(scene);boolean night="Low light".equals(scene)||mixed;boolean hdr="High contrast".equals(scene);
   for(int y=0;y<h;y++){
    for(int x=0;x<w;x++){
     int c=cur[x];double r=Color.red(c),g=Color.green(c),b=Color.blue(c),l=PhotoStudio.lum(c);
     double lr=l,cr=r-l,cb=b-l,weight=1;
     for(int k=0;k<4;k++){int p=k==0?cur[Math.max(0,x-1)]:k==1?cur[Math.min(w-1,x+1)]:k==2?prev[x]:next[x];double pl=PhotoStudio.lum(p),ww=Math.max(0,1-Math.abs(pl-l)/26);lr+=pl*ww;cr+=(Color.red(p)-pl)*ww;cb+=(Color.blue(p)-pl)*ww;weight+=ww;}
     double smooth=lr/weight,edge=l-smooth,shadow=clamp((155-l)/130,0,1);
-    double denoise=(night?.55:hdr?.43:.30)*shadow,chrom=(night?.88:.72)*shadow;
+    double denoise=(night?.62:hdr?.47:.30)*shadow,chrom=(night?.91:.76)*shadow;
     double clean=l-edge*denoise+clamp(edge,-14,14)*.11*(1-shadow);
     double redChroma=(r-l)*(1-chrom)+cr/weight*chrom,blueChroma=(b-l)*(1-chrom)+cb/weight*chrom;
     r=clean+redChroma;b=clean+blueChroma;g=clean-(.2126*redChroma+.0722*blueChroma)/.7152;
     double mask=0,fix=0,lift=0;
-    for(Region f:faces){double xx=(x-f.cx)/f.rx,yy=(y-f.cy)/f.ry,q=xx*xx+yy*yy;double m=clamp((1-q)/.48,0,1);m=m*m*(3-2*m);if(m>mask){mask=m;fix=f.green*m;lift=f.lift*m;}}
+    for(Region f:faces){double xx=(x-f.cx)/f.rx,yy=(y-f.cy)/f.ry,q=xx*xx+yy*yy;double m=clamp((1-q)/.48,0,1);m=m*m*(3-2*m);if(m>mask){mask=m;fix=f.green;lift=f.lift*m;}}
     // Local correction only: preserve green scenery and individual skin tones.
     double visible=clamp((l-12)/45,0,1)*clamp((245-l)/65,0,1);
-    double local=clamp(g-(r*.60+b*.40)-2,0,55);
-    double corr=Math.min(fix+mask*local*.24,local*.85)*visible;
-    r+=corr*.53;g-=corr*.48;b+=corr*.43;
+    // Remove only extreme chroma excursions on a detected face; no fixed skin tone target.
+    // Green-magenta axis relative to red-blue mix, and a conservative cyan/red excess guard.
+    double axis=g-(r*.60+b*.40);
+    double greenExcess=clamp(axis-(mixed?-2:3),0,85);
+    double magentaExcess=clamp(-axis-(mixed?25:36),0,65);
+    double corr=mask*visible*clamp(fix*.35+greenExcess*(mixed?.90:.69),0,greenExcess*.96);
+    double mag=mask*visible*magentaExcess*(mixed?.58:.37);
+    r+=corr*.58-mag*.27;g-=corr*.49-mag*.38;b+=corr*.22-mag*.25;
+    // Cyan spill is recognizable when blue and green both substantially exceed red.
+    double cyan=mask*visible*clamp(Math.min(g,b)-r-12,0,65)*(mixed?.56:.35);
+    r+=cyan*.78;g-=cyan*.15;b-=cyan*.17;
     double exposure=lift*visible*clamp((205-l)/120,0,1);
     if(night)exposure+=10*shadow*visible;
     if(!hdr&&l>215)exposure-=Math.min(7,(l-215)*.15);
