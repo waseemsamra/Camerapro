@@ -37,16 +37,16 @@ final class SceneProcessor {
   final int w,h;final float[] gx,gy;final boolean[] valid;
   Grid(Bitmap src,int max){double scale=Math.min(1,max/(double)Math.max(src.getWidth(),src.getHeight()));w=Math.max(3,(int)Math.round(src.getWidth()*scale));h=Math.max(3,(int)Math.round(src.getHeight()*scale));
    Bitmap small=Bitmap.createScaledBitmap(src,w,h,true);int[] pixels=new int[w*h];try{small.getPixels(pixels,0,w,0,0,w,h);}finally{if(small!=src)small.recycle();}
-   float[] log=new float[pixels.length];gx=new float[pixels.length];gy=new float[pixels.length];valid=new boolean[pixels.length];
-   for(int i=0;i<pixels.length;i++)log[i]=(float)Math.log(.005+luma(pixels[i]));
-   for(int y=1;y<h-1;y++)for(int x=1;x<w-1;x++){int i=y*w+x;double l=luma(pixels[i]);valid[i]=l>.009&&l<.93&&luma(pixels[i-1])<.96&&luma(pixels[i+1])<.96&&luma(pixels[i-w])<.96&&luma(pixels[i+w])<.96;gx[i]=log[i+1]-log[i-1];gy[i]=log[i+w]-log[i-w];}
+   float[] log=new float[pixels.length];double[] linear=new double[pixels.length];gx=new float[pixels.length];gy=new float[pixels.length];valid=new boolean[pixels.length];
+   for(int i=0;i<pixels.length;i++){linear[i]=luma(pixels[i]);log[i]=(float)Math.log(.005+linear[i]);}
+   for(int y=1;y<h-1;y++)for(int x=1;x<w-1;x++){int i=y*w+x;double l=linear[i];valid[i]=l>.009&&l<.93&&linear[i-1]<.96&&linear[i+1]<.96&&linear[i-w]<.96&&linear[i+w]<.96;gx[i]=log[i+1]-log[i-1];gy[i]=log[i+w]-log[i-w];}
   }
  }
  static final class Match {int x,y;double score=-2;}
  static Match search(Grid a,Grid b,int cx,int cy,int radius){
-  Match m=new Match();int margin=Math.max(Math.abs(cx),Math.abs(cy))+radius+2;
+  Match m=new Match();int margin=Math.max(Math.abs(cx),Math.abs(cy))+radius+2;int stride=Math.max(a.w,a.h)>800?3:2;
   for(int dy=cy-radius;dy<=cy+radius;dy++)for(int dx=cx-radius;dx<=cx+radius;dx++){double cross=0,na=0,nb=0;int n=0;
-   for(int y=margin;y<a.h-margin;y+=2)for(int x=margin;x<a.w-margin;x+=2){int i=y*a.w+x,j=(y+dy)*b.w+x+dx;if(!a.valid[i]||!b.valid[j])continue;double ax=a.gx[i],ay=a.gy[i],bx=b.gx[j],by=b.gy[j];cross+=ax*bx+ay*by;na+=ax*ax+ay*ay;nb+=bx*bx+by*by;n++;}
+   for(int y=margin;y<a.h-margin;y+=stride)for(int x=margin;x<a.w-margin;x+=stride){int i=y*a.w+x,j=(y+dy)*b.w+x+dx;if(!a.valid[i]||!b.valid[j])continue;double ax=a.gx[i],ay=a.gy[i],bx=b.gx[j],by=b.gy[j];cross+=ax*bx+ay*by;na+=ax*ax+ay*ay;nb+=bx*bx+by*by;n++;}
    if(n<80||na/n<.0005||nb/n<.0005)continue;double v=cross/Math.sqrt(na*nb)-.0003*(Math.abs(dx)+Math.abs(dy));if(v>m.score){m.score=v;m.x=dx;m.y=dy;}
   }return m;
  }
@@ -78,17 +78,18 @@ final class SceneProcessor {
   String detail="Dark: "+dark.reason+"; light: "+light.reason;
   if(sb==null&&sc==null)return new HdrResult(null,1,detail);
   int usedB=0,usedC=0;
-  Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);int[] aa=new int[w],bb=new int[w],cc=new int[w],rr=new int[w];
-  for(int y=0;y<h;y++){a.getPixels(aa,0,w,0,y,w,1);boolean bv=sb!=null&&y+sb.dy>=0&&y+sb.dy<h,cv=sc!=null&&y+sc.dy>=0&&y+sc.dy<h;if(bv)b.getPixels(bb,0,w,0,y+sb.dy,w,1);if(cv)c.getPixels(cc,0,w,0,y+sc.dy,w,1);
+  Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);int[] aa=new int[w],bb=new int[w],cc=new int[w],rr=new int[w],prev=new int[w],next=new int[w];
+  a.getPixels(aa,0,w,0,0,w,1);System.arraycopy(aa,0,prev,0,w);a.getPixels(next,0,w,0,Math.min(1,h-1),w,1);
+  for(int y=0;y<h;y++){boolean bv=sb!=null&&y+sb.dy>=0&&y+sb.dy<h,cv=sc!=null&&y+sc.dy>=0&&y+sc.dy<h;if(bv)b.getPixels(bb,0,w,0,y+sb.dy,w,1);if(cv)c.getPixels(cc,0,w,0,y+sc.dy,w,1);
    for(int x=0;x<w;x++){int p=aa[x],bx=sb==null?-1:x+sb.dx,cx=sc==null?-1:x+sc.dx;boolean validB=bv&&bx>=0&&bx<w,validC=cv&&cx>=0&&cx<w;int q=validB?bb[bx]:p,r=validC?cc[cx]:p;double l=luma(p),wa=weight(p),wb=validB?weight(q):0,wc=validC?weight(r):0;
     // Prefer reference when local exposures disagree; preserve moving objects.
     if(l>.02&&l<.85){if(Math.abs(l-luma(q)/gb)>.045+.34*l)wb=0;if(Math.abs(l-luma(r)/gc)>.045+.34*l)wc=0;} // Anchor well-exposed texture to the reference to limit blur from residual registration error.
-    if(l>.035&&l<.72){double edge=Math.abs(PhotoStudio.lum(aa[Math.max(0,x-1)])-PhotoStudio.lum(aa[Math.min(w-1,x+1)]));double protect=Math.max(0,Math.min(1,(edge-8)/24));wa*=1+.75*protect;}if(wb>.025)usedB++;if(wc>.025)usedC++;
+    if(l>.035&&l<.72){double horizontal=Math.abs(PhotoStudio.lum(aa[Math.max(0,x-1)])-PhotoStudio.lum(aa[Math.min(w-1,x+1)]));double vertical=Math.abs(PhotoStudio.lum(prev[x])-PhotoStudio.lum(next[x]));double protect=Math.max(0,Math.min(1,(Math.max(horizontal,vertical)-7)/23));double exposed=Math.min(1,Math.min((l-.035)/.065,(.72-l)/.12));wa*=1+1.35*protect*exposed;}if(wb>.025)usedB++;if(wc>.025)usedC++;
     double den=wa+wb+wc,red=mix(Color.red(p),Color.red(q),Color.red(r),wa,wb,wc,gb,gc,den),green=mix(Color.green(p),Color.green(q),Color.green(r),wa,wb,wc,gb,gc,den),blue=mix(Color.blue(p),Color.blue(q),Color.blue(r),wa,wb,wc,gb,gc,den);
     double lum=.2126*red+.7152*green+.0722*blue;
     double mapped=lum<.5?lum+.13*Math.sqrt(Math.max(0,lum))*(1-lum)*(1-lum):.5+(lum-.5)/(1+1.15*(lum-.5));double scale=mapped/Math.max(.0001,lum);
     rr[x]=Color.rgb(srgb(red*scale),srgb(green*scale),srgb(blue*scale));
-   }out.setPixels(rr,0,w,0,y,w,1);
+   }out.setPixels(rr,0,w,0,y,w,1);int[] tmp=prev;prev=aa;aa=next;next=tmp;if(y+1<h)a.getPixels(next,0,w,0,Math.min(h-1,y+2),w,1);
   }int frames=1+(usedB>0?1:0)+(usedC>0?1:0);if(frames==1){out.recycle();return new HdrResult(null,1,detail+"; all pixels rejected");}return new HdrResult(out,frames,detail+"; contributed pixels dark="+usedB+", light="+usedC);
  }
 }
