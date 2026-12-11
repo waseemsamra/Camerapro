@@ -38,11 +38,18 @@ final class PortraitProcessor {
   return result;
  }
  static void lumaRow(int[] pixels,double[] luma){for(int i=0;i<pixels.length;i++)luma[i]=PhotoStudio.lum(pixels[i]);}
+ // Meter a sparse scene grid; bound additional lift and keep the black point.
+ static double extraNightLift(Bitmap src){
+  int w=src.getWidth(),h=src.getHeight(),step=Math.max(1,Math.min(w,h)/32),n=0;double sum=0;
+  for(int y=step/2;y<h;y+=step)for(int x=step/2;x<w;x+=step){sum+=PhotoStudio.lum(src.getPixel(x,y));n++;}
+  return n==0?0:clamp((100-sum/n)*.23,0,12);
+ }
  static Bitmap enhance(Bitmap src,String scene){
   List<Region> faces=regions(src);int w=src.getWidth(),h=src.getHeight();Bitmap dst=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
   int[] prev=new int[w],cur=new int[w],next=new int[w],row=new int[w];src.getPixels(cur,0,w,0,0,w,1);System.arraycopy(cur,0,prev,0,w);src.getPixels(next,0,w,0,Math.min(1,h-1),w,1);
   double[] lp=new double[w],lc=new double[w],ln=new double[w];lumaRow(prev,lp);lumaRow(cur,lc);lumaRow(next,ln);
   boolean mixed="Mixed light".equals(scene);boolean night="Low light".equals(scene)||mixed;boolean hdr="High contrast".equals(scene);
+  double extra=night?extraNightLift(src)*(mixed?.55:1):0;
   for(int y=0;y<h;y++){
    for(int x=0;x<w;x++){
     int c=cur[x];double r=Color.red(c),g=Color.green(c),b=Color.blue(c),l=lc[x];
@@ -77,7 +84,7 @@ final class PortraitProcessor {
     r+=cyan*.78;g-=cyan*.15;b-=cyan*.17;
     }
     double exposure=lift*visible*clamp((205-l)/120,0,1);
-    if(night)exposure+=10*shadow*visible;
+    if(night)exposure+=10*shadow*visible+extra*clamp(l/24,0,1)*clamp((155-l)/100,0,1)*(1-.35*mask);
     // Soft toe lift in mixed lighting: retain true blacks, reduce crushed near-black areas.
     if(mixed)exposure+=5.0*clamp(l/10,0,1)*clamp((52-l)/38,0,1);
     if(!hdr&&l>215)exposure-=Math.min(7,(l-215)*.15);

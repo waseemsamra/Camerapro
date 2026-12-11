@@ -30,6 +30,24 @@ final class SceneProcessor {
   for(int y=step;y<h-step;y+=step)for(int x=step;x<w-step;x+=step){int xx=x+sh.dx,yy=y+sh.dy;if(xx<0||xx>=w||yy<0||yy>=h)continue;double a=luma(ref.getPixel(x,y)),b=luma(other.getPixel(xx,yy));if(a<.015||a>.85||b<.01||b>.9)continue;n++;if(Math.abs(a-b/gain)>.04+.32*a)bad++;}
   return n>=60&&bad/(double)n<.16;
  }
+ // In a dark bracket, JPEG values near the noise floor cannot reliably establish scene agreement.
+ // Select samples by the reference-predicted exposure, not by the observed error.
+ // Require spatially distributed evidence and retain the same rejection fraction.
+ static boolean stableDarkReliable(Bitmap ref,Bitmap other,double gain,NightStack.Shift sh){
+  int w=ref.getWidth(),h=ref.getHeight(),step=Math.max(2,Math.min(w,h)/100),n=0,bad=0,eligible=0;
+  int[] seen=new int[4],rejected=new int[4];
+  for(int y=step;y<h-step;y+=step)for(int x=step;x<w-step;x+=step){
+   int xx=x+sh.dx,yy=y+sh.dy;if(xx<0||xx>=w||yy<0||yy>=h)continue;
+   double a=luma(ref.getPixel(x,y)),pred=a*gain;if(a<.015||a>.85)continue;eligible++;
+   if(pred<.025||pred>.78)continue;
+   double b=luma(other.getPixel(xx,yy));int tile=(x>=w/2?1:0)+(y>=h/2?2:0);
+   n++;seen[tile]++;
+   if(Math.abs(a-b/gain)>.04+.32*a){bad++;rejected[tile]++;}
+  }
+  if(n<100||n<eligible*.25||bad/(double)n>=.16)return false;
+  int supported=0;for(int i=0;i<4;i++){if(seen[i]>=20){supported++;if(rejected[i]/(double)seen[i]>=.25)return false;}}
+  return supported>=3;
+ }
  static double weight(int c){double l=PhotoStudio.lum(c)/255.0;return Math.max(.002,1-2*Math.abs(l-.5));}
  static double mix(int x,int y,int z,double wa,double wb,double wc,double gb,double gc,double denom){return (wa*LIN[x]+wb*LIN[y]/gb+wc*LIN[z]/gc)/denom;}
  // HDR registration uses log-luminance gradients rather than raw JPEG brightness.
@@ -68,8 +86,10 @@ final class SceneProcessor {
   NightStack.Shift shift=alignHdr(a,b);if(shift==null){r.reason="alignment rejected";return r;}
   double gb=gain(a,b,Math.pow(2,ev),shift);if(!Double.isFinite(gb)){r.reason="exposure gain unreliable";return r;}
   if(dark?gb>=.94:gb<=1.06){r.reason=String.format(java.util.Locale.US,"insufficient exposure change (%.2fx)",gb);return r;}
-  if(!stable(a,b,gb,shift)){r.reason=String.format(java.util.Locale.US,"scene disagreement (%.2fx)",gb);return r;}
-  r.shift=shift;r.gain=gb;r.reason=String.format(java.util.Locale.US,"accepted %.2fx shift %d,%d",gb,shift.dx,shift.dy);return r;
+  boolean standard=stable(a,b,gb,shift);
+  boolean reliableDark=!standard&&dark&&stableDarkReliable(a,b,gb,shift);
+  if(!standard&&!reliableDark){r.reason=String.format(java.util.Locale.US,"scene disagreement (%.2fx)",gb);return r;}
+  r.shift=shift;r.gain=gb;r.reason=String.format(java.util.Locale.US,"accepted %.2fx shift %d,%d",gb,shift.dx,shift.dy)+(reliableDark?" (reliable dark samples)":"");return r;
  }
  static Bitmap merge(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){return mergeDetailed(a,b,c,lowEv,highEv).image;}
  static HdrResult mergeDetailed(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){
@@ -83,7 +103,10 @@ final class SceneProcessor {
   for(int y=0;y<h;y++){boolean bv=sb!=null&&y+sb.dy>=0&&y+sb.dy<h,cv=sc!=null&&y+sc.dy>=0&&y+sc.dy<h;if(bv)b.getPixels(bb,0,w,0,y+sb.dy,w,1);if(cv)c.getPixels(cc,0,w,0,y+sc.dy,w,1);
    for(int x=0;x<w;x++){int p=aa[x],bx=sb==null?-1:x+sb.dx,cx=sc==null?-1:x+sc.dx;boolean validB=bv&&bx>=0&&bx<w,validC=cv&&cx>=0&&cx<w;int q=validB?bb[bx]:p,r=validC?cc[cx]:p;double l=luma(p),wa=weight(p),wb=validB?weight(q):0,wc=validC?weight(r):0;
     // Prefer reference when local exposures disagree; preserve moving objects.
-    if(l>.02&&l<.85){if(Math.abs(l-luma(q)/gb)>.045+.34*l)wb=0;if(Math.abs(l-luma(r)/gc)>.045+.34*l)wc=0;} // Anchor well-exposed texture to the reference to limit blur from residual registration error.
+    if(l>.02&&l<.85){if(Math.abs(l-luma(q)/gb)>.045+.34*l)wb=0;if(Math.abs(l-luma(r)/gc)>.045+.34*l)wc=0;}
+    // The dark frame is useful for highlight recovery, not noisy near-black shadows.
+    if(wb>0)wb*=Math.max(0,Math.min(1,(l*gb-.012)/.035));
+    // Anchor well-exposed texture to the reference to limit blur from residual registration error.
     if(l>.035&&l<.72){double horizontal=Math.abs(PhotoStudio.lum(aa[Math.max(0,x-1)])-PhotoStudio.lum(aa[Math.min(w-1,x+1)]));double vertical=Math.abs(PhotoStudio.lum(prev[x])-PhotoStudio.lum(next[x]));double protect=Math.max(0,Math.min(1,(Math.max(horizontal,vertical)-7)/23));double exposed=Math.min(1,Math.min((l-.035)/.065,(.72-l)/.12));wa*=1+1.35*protect*exposed;}if(wb>.025)usedB++;if(wc>.025)usedC++;
     double den=wa+wb+wc,red=mix(Color.red(p),Color.red(q),Color.red(r),wa,wb,wc,gb,gc,den),green=mix(Color.green(p),Color.green(q),Color.green(r),wa,wb,wc,gb,gc,den),blue=mix(Color.blue(p),Color.blue(q),Color.blue(r),wa,wb,wc,gb,gc,den);
     double lum=.2126*red+.7152*green+.0722*blue;
