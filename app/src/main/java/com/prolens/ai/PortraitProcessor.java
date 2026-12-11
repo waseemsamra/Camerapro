@@ -37,19 +37,21 @@ final class PortraitProcessor {
   }catch(Exception ignored){}finally{if(d!=null)d.close();if(small!=null&&small!=src)small.recycle();}
   return result;
  }
+ static void lumaRow(int[] pixels,double[] luma){for(int i=0;i<pixels.length;i++)luma[i]=PhotoStudio.lum(pixels[i]);}
  static Bitmap enhance(Bitmap src,String scene){
   List<Region> faces=regions(src);int w=src.getWidth(),h=src.getHeight();Bitmap dst=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
   int[] prev=new int[w],cur=new int[w],next=new int[w],row=new int[w];src.getPixels(cur,0,w,0,0,w,1);System.arraycopy(cur,0,prev,0,w);src.getPixels(next,0,w,0,Math.min(1,h-1),w,1);
+  double[] lp=new double[w],lc=new double[w],ln=new double[w];lumaRow(prev,lp);lumaRow(cur,lc);lumaRow(next,ln);
   boolean mixed="Mixed light".equals(scene);boolean night="Low light".equals(scene)||mixed;boolean hdr="High contrast".equals(scene);
   for(int y=0;y<h;y++){
    for(int x=0;x<w;x++){
-    int c=cur[x];double r=Color.red(c),g=Color.green(c),b=Color.blue(c),l=PhotoStudio.lum(c);
+    int c=cur[x];double r=Color.red(c),g=Color.green(c),b=Color.blue(c),l=lc[x];
     double lr=l,cr=r-l,cb=b-l,weight=1;
-    for(int k=0;k<4;k++){int p=k==0?cur[Math.max(0,x-1)]:k==1?cur[Math.min(w-1,x+1)]:k==2?prev[x]:next[x];double pl=PhotoStudio.lum(p),ww=Math.max(0,1-Math.abs(pl-l)/26);lr+=pl*ww;cr+=(Color.red(p)-pl)*ww;cb+=(Color.blue(p)-pl)*ww;weight+=ww;}
+    for(int k=0;k<4;k++){int p=k==0?cur[Math.max(0,x-1)]:k==1?cur[Math.min(w-1,x+1)]:k==2?prev[x]:next[x];double pl=k==0?lc[Math.max(0,x-1)]:k==1?lc[Math.min(w-1,x+1)]:k==2?lp[x]:ln[x],ww=Math.max(0,1-Math.abs(pl-l)/26);lr+=pl*ww;cr+=(Color.red(p)-pl)*ww;cb+=(Color.blue(p)-pl)*ww;weight+=ww;}
     double smooth=lr/weight,edge=l-smooth,shadow=clamp((155-l)/130,0,1);
     // Fused frames already suppress noise. Preserve coherent edges instead of smoothing them a second time.
-    double hEdge=Math.abs(PhotoStudio.lum(cur[Math.max(0,x-1)])-PhotoStudio.lum(cur[Math.min(w-1,x+1)]));
-    double vEdge=Math.abs(PhotoStudio.lum(prev[x])-PhotoStudio.lum(next[x]));
+    double hEdge=Math.abs(lc[Math.max(0,x-1)]-lc[Math.min(w-1,x+1)]);
+    double vEdge=Math.abs(lp[x]-ln[x]);
     double structure=clamp((Math.max(hEdge,vEdge)-5)/18,0,1);
     double detail=Math.max(structure,clamp((Math.abs(edge)-3)/11,0,1));
     double denoise=(night?.32:hdr?.19:.30)*shadow*(1-.88*detail),chrom=(night?.72:.58)*shadow*(1-.35*structure);
@@ -63,6 +65,7 @@ final class PortraitProcessor {
     double visible=clamp((l-12)/45,0,1)*clamp((245-l)/65,0,1);
     // Remove only extreme chroma excursions on a detected face; no fixed skin tone target.
     // Green-magenta axis relative to red-blue mix, and a conservative cyan/red excess guard.
+    if(mask>0){
     double axis=g-(r*.60+b*.40);
     double greenExcess=clamp(axis-(mixed?-2:3),0,85);
     double magentaExcess=clamp(-axis-(mixed?25:36),0,65);
@@ -72,6 +75,7 @@ final class PortraitProcessor {
     // Cyan spill is recognizable when blue and green both substantially exceed red.
     double cyan=mask*visible*clamp(Math.min(g,b)-r-12,0,65)*(mixed?.56:.35);
     r+=cyan*.78;g-=cyan*.15;b-=cyan*.17;
+    }
     double exposure=lift*visible*clamp((205-l)/120,0,1);
     if(night)exposure+=10*shadow*visible;
     // Soft toe lift in mixed lighting: retain true blacks, reduce crushed near-black areas.
@@ -79,7 +83,7 @@ final class PortraitProcessor {
     if(!hdr&&l>215)exposure-=Math.min(7,(l-215)*.15);
     row[x]=Color.rgb(PhotoStudio.clamp(r+exposure),PhotoStudio.clamp(g+exposure),PhotoStudio.clamp(b+exposure));
    }
-   dst.setPixels(row,0,w,0,y,w,1);int[] tmp=prev;prev=cur;cur=next;next=tmp;src.getPixels(next,0,w,0,Math.min(h-1,y+2),w,1);
+   dst.setPixels(row,0,w,0,y,w,1);int[] tmp=prev;prev=cur;cur=next;next=tmp;src.getPixels(next,0,w,0,Math.min(h-1,y+2),w,1);double[] ltmp=lp;lp=lc;lc=ln;ln=ltmp;lumaRow(next,ln);
   }return dst;
  }
 }

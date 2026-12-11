@@ -82,7 +82,8 @@ final class SceneProcessor {
   for(int y=0;y<h;y++){a.getPixels(aa,0,w,0,y,w,1);boolean bv=sb!=null&&y+sb.dy>=0&&y+sb.dy<h,cv=sc!=null&&y+sc.dy>=0&&y+sc.dy<h;if(bv)b.getPixels(bb,0,w,0,y+sb.dy,w,1);if(cv)c.getPixels(cc,0,w,0,y+sc.dy,w,1);
    for(int x=0;x<w;x++){int p=aa[x],bx=sb==null?-1:x+sb.dx,cx=sc==null?-1:x+sc.dx;boolean validB=bv&&bx>=0&&bx<w,validC=cv&&cx>=0&&cx<w;int q=validB?bb[bx]:p,r=validC?cc[cx]:p;double l=luma(p),wa=weight(p),wb=validB?weight(q):0,wc=validC?weight(r):0;
     // Prefer reference when local exposures disagree; preserve moving objects.
-    if(l>.02&&l<.85){if(Math.abs(l-luma(q)/gb)>.045+.34*l)wb=0;if(Math.abs(l-luma(r)/gc)>.045+.34*l)wc=0;} if(wb>.025)usedB++;if(wc>.025)usedC++;
+    if(l>.02&&l<.85){if(Math.abs(l-luma(q)/gb)>.045+.34*l)wb=0;if(Math.abs(l-luma(r)/gc)>.045+.34*l)wc=0;} // Anchor well-exposed texture to the reference to limit blur from residual registration error.
+    if(l>.035&&l<.72){double edge=Math.abs(PhotoStudio.lum(aa[Math.max(0,x-1)])-PhotoStudio.lum(aa[Math.min(w-1,x+1)]));double protect=Math.max(0,Math.min(1,(edge-8)/24));wa*=1+.75*protect;}if(wb>.025)usedB++;if(wc>.025)usedC++;
     double den=wa+wb+wc,red=mix(Color.red(p),Color.red(q),Color.red(r),wa,wb,wc,gb,gc,den),green=mix(Color.green(p),Color.green(q),Color.green(r),wa,wb,wc,gb,gc,den),blue=mix(Color.blue(p),Color.blue(q),Color.blue(r),wa,wb,wc,gb,gc,den);
     double lum=.2126*red+.7152*green+.0722*blue;
     double mapped=lum<.5?lum+.13*Math.sqrt(Math.max(0,lum))*(1-lum)*(1-lum):.5+(lum-.5)/(1+1.15*(lum-.5));double scale=mapped/Math.max(.0001,lum);
