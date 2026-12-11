@@ -179,22 +179,43 @@ final class SceneProcessor {
   }return m;
  }
  static NightStack.Shift alignHdr(Bitmap a,Bitmap b){return alignHdr(new GridPyramid(a),new GridPyramid(b));}
- static NightStack.Shift alignHdr(GridPyramid ap,GridPyramid bp){
+ static NightStack.Shift alignHdr(GridPyramid ap,GridPyramid bp){return alignHdr(ap,bp,new StringBuilder());}
+ static NightStack.Shift alignHdr(GridPyramid ap,GridPyramid bp,StringBuilder diagnostic){
   Bitmap a=ap.source,b=bp.source;
   Grid p=ap.at(180),q=bp.at(180);int radius=Math.min(12,Math.min(p.w,p.h)/7);Match coarse=search(p,q,0,0,radius);
+  diagnostic.append(String.format(java.util.Locale.US,"log180 %.2f (%d,%d)",coarse.score,coarse.x,coarse.y));
   if(coarse.score>=.43&&Math.abs(coarse.x)<radius&&Math.abs(coarse.y)<radius){
-   NightStack.Shift first=refine(ap,bp,coarse.x*a.getWidth()/(double)p.w,coarse.y*a.getHeight()/(double)p.h,.45);if(first!=null)return first;
+   NightStack.Shift first=refine(ap,bp,coarse.x*a.getWidth()/(double)p.w,coarse.y*a.getHeight()/(double)p.h,.45);if(first!=null){diagnostic.append("; primary");return first;}diagnostic.append("; primary refinement rejected");
   }
   // Alternate scale for weak or clipped gradients. Require reciprocal agreement
   // before allowing the existing exposure and scene-consistency checks to run.
   Grid p2=ap.at(256),q2=bp.at(256);int r2=Math.min(18,Math.min(p2.w,p2.h)/7);
   Match f=search(p2,q2,0,0,r2),rev=search(q2,p2,0,0,r2);
-  if(f.score<.38||rev.score<.38||Math.abs(f.x)==r2||Math.abs(f.y)==r2||Math.abs(rev.x)==r2||Math.abs(rev.y)==r2||Math.abs(f.x+rev.x)>1||Math.abs(f.y+rev.y)>1)return null;
+  diagnostic.append(String.format(java.util.Locale.US,"; log256 %.2f/%.2f (%d,%d)/(%d,%d)",f.score,rev.score,f.x,f.y,rev.x,rev.y));
+  if(f.score<.38||rev.score<.38||Math.abs(f.x)==r2||Math.abs(f.y)==r2||Math.abs(rev.x)==r2||Math.abs(rev.y)==r2||Math.abs(f.x+rev.x)>1||Math.abs(f.y+rev.y)>1)return rawRecovery(a,b,diagnostic);
   NightStack.Shift forward=refine(ap,bp,f.x*a.getWidth()/(double)p2.w,f.y*a.getHeight()/(double)p2.h,.40);
   NightStack.Shift backward=refine(bp,ap,rev.x*b.getWidth()/(double)q2.w,rev.y*b.getHeight()/(double)q2.h,.40);
   int tolerance=Math.max(2,(int)Math.ceil(Math.max(a.getWidth(),a.getHeight())/540.0));
-  if(forward==null||backward==null||Math.abs(forward.dx+backward.dx)>tolerance||Math.abs(forward.dy+backward.dy)>tolerance)return null;
-  return forward;
+  if(forward==null||backward==null||Math.abs(forward.dx+backward.dx)>tolerance||Math.abs(forward.dy+backward.dy)>tolerance){diagnostic.append("; log refinement rejected");return rawRecovery(a,b,diagnostic);}
+  diagnostic.append("; reciprocal log");return forward;
+ }
+ // Alternate encoded-luma gradient correlation: insensitive to uniform contrast
+ // scale; JPEG tone curves may favor it over log-linear gradients. Existing HDR
+ // gain, spatial agreement and per-pixel fusion gates remain mandatory.
+ static NightStack.Shift rawRecovery(Bitmap a,Bitmap b,StringBuilder diagnostic){
+  NightStack.Shift f=NightStack.rawRefine(a,b,0,0,256,16,.55);
+  NightStack.Shift r=NightStack.rawRefine(b,a,0,0,256,16,.55);
+  if(f==null||r==null){diagnostic.append("; raw coarse rejected");return null;}
+  int coarseTol=Math.max(2,(int)Math.ceil(Math.max(a.getWidth(),a.getHeight())/256.0*1.5));
+  if(Math.abs(f.dx+r.dx)>coarseTol||Math.abs(f.dy+r.dy)>coarseTol){diagnostic.append("; raw coarse reciprocal mismatch");return null;}
+  NightStack.Shift ff=NightStack.rawRefine(a,b,f.dx,f.dy,540,5,.55);
+  NightStack.Shift rr=NightStack.rawRefine(b,a,r.dx,r.dy,540,5,.55);
+  if(ff==null||rr==null){diagnostic.append("; raw fine rejected");return null;}
+  NightStack.Shift u=NightStack.rawRefine(a,b,ff.dx,ff.dy,1080,3,.55);
+  NightStack.Shift v=NightStack.rawRefine(b,a,rr.dx,rr.dy,1080,3,.55);
+  int tol=Math.max(2,(int)Math.ceil(Math.max(a.getWidth(),a.getHeight())/540.0));
+  if(u==null||v==null||Math.abs(u.dx+v.dx)>tol||Math.abs(u.dy+v.dy)>tol){diagnostic.append("; raw fine reciprocal mismatch");return null;}
+  diagnostic.append("; reciprocal raw");return u;
  }
  // Fine registration in two stages. A weak fine match is rejected rather than blurring the stack.
  static NightStack.Shift refine(Bitmap a,Bitmap b,double dx,double dy,double minimum){return refine(new GridPyramid(a),new GridPyramid(b),dx,dy,minimum);}
@@ -210,8 +231,8 @@ final class SceneProcessor {
  static Bracket check(GridPyramid ap,Bitmap b,double ev,boolean dark){
   Bitmap a=ap.source;
   Bracket r=new Bracket();if(b==null||a.getWidth()!=b.getWidth()||a.getHeight()!=b.getHeight()){r.reason="missing or different dimensions";return r;}
-  NightStack.Shift shift=alignHdr(ap,new GridPyramid(b));if(shift==null){r.reason="alignment rejected";return r;}
-  double gb=gain(a,b,Math.pow(2,ev),shift);if(!Double.isFinite(gb)){r.reason="exposure gain unreliable";return r;}
+  StringBuilder alignment=new StringBuilder();NightStack.Shift shift=alignHdr(ap,new GridPyramid(b),alignment);if(shift==null){r.reason="alignment rejected ("+alignment+")";return r;}
+  double gb=gain(a,b,Math.pow(2,ev),shift);if(!Double.isFinite(gb)){r.reason="exposure gain unreliable ("+alignment+")";return r;}
   if(dark?gb>=.94:gb<=1.06){r.reason=String.format(java.util.Locale.US,"insufficient exposure change (%.2fx)",gb);return r;}
   boolean standard=stable(a,b,gb,shift);
   boolean reliableDark=!standard&&dark&&stableDarkReliable(a,b,gb,shift);
@@ -227,9 +248,9 @@ final class SceneProcessor {
     }
    }
    if(!partial.accepted&&dark)r.regional=regionalDark(a,b,gb,shift);
-   if(!partial.accepted&&r.regional==null){r.reason=String.format(java.util.Locale.US,"scene disagreement (%.2fx; %s)",gb,partial.detail());return r;}
+   if(!partial.accepted&&r.regional==null){r.reason=String.format(java.util.Locale.US,"scene disagreement (%.2fx; %s; %s)",gb,partial.detail(),alignment);return r;}
   }
-  r.shift=shift;r.gain=gb;r.partial=partial!=null;r.reason=String.format(java.util.Locale.US,"accepted %.2fx shift %d,%d",gb,shift.dx,shift.dy)+(r.regional!=null?" (regional recovery; "+r.regional.tiles+"/36 tiles; held good "+r.regional.heldGood+")":reliableDark?" (reliable dark samples)":partial!=null?(r.curve!=null?" (tone-aware partial; ":" (partial agreement; ")+partial.detail()+")":"");return r;
+  r.shift=shift;r.gain=gb;r.partial=partial!=null;r.reason=String.format(java.util.Locale.US,"accepted %.2fx shift %d,%d",gb,shift.dx,shift.dy)+(r.regional!=null?" (regional recovery; "+r.regional.tiles+"/36 tiles; held good "+r.regional.heldGood+")":reliableDark?" (reliable dark samples)":partial!=null?(r.curve!=null?" (tone-aware partial; ":" (partial agreement; ")+partial.detail()+")":"")+" ["+alignment+"]";return r;
  }
  static Bitmap merge(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){return mergeDetailed(a,b,c,lowEv,highEv).image;}
  static HdrResult mergeDetailed(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){

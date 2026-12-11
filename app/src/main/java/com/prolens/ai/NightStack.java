@@ -5,36 +5,44 @@ final class NightStack {
  static final class Result {final Bitmap image;final int frames;Result(Bitmap b,int n){image=b;frames=n;}}
  static final class Shift {final int dx,dy;Shift(int x,int y){dx=x;dy=y;}}
  // Translation-only registration on downsampled luminance gradients. Reject poor matches.
- static Shift align(Bitmap a,Bitmap b){
-  if(b==null||a.getWidth()!=b.getWidth()||a.getHeight()!=b.getHeight())return null;
+ static Shift align(Bitmap a,Bitmap b){return align(a,b,new StringBuilder());}
+ static Shift align(Bitmap a,Bitmap b,StringBuilder diagnostic){
+  if(b==null||a.getWidth()!=b.getWidth()||a.getHeight()!=b.getHeight()){diagnostic.append("missing/different dimensions");return null;}
   int w=a.getWidth(),h=a.getHeight(),tw=Math.max(32,(int)Math.round(w*180.0/Math.max(w,h))),th=Math.max(32,(int)Math.round(h*180.0/Math.max(w,h)));
   Bitmap aa=Bitmap.createScaledBitmap(a,tw,th,true),bb=Bitmap.createScaledBitmap(b,tw,th,true);
   try{
    int[] ap=new int[tw*th],bp=new int[tw*th];aa.getPixels(ap,0,tw,0,0,tw,th);bb.getPixels(bp,0,tw,0,0,tw,th);
    float[] ax=new float[ap.length],ay=new float[ap.length],bx=new float[ap.length],by=new float[ap.length];double texture=0;
    for(int y=1;y<th-1;y++)for(int x=1;x<tw-1;x++){int i=y*tw+x;ax[i]=(float)(PhotoStudio.lum(ap[i+1])-PhotoStudio.lum(ap[i-1]));ay[i]=(float)(PhotoStudio.lum(ap[i+tw])-PhotoStudio.lum(ap[i-tw]));bx[i]=(float)(PhotoStudio.lum(bp[i+1])-PhotoStudio.lum(bp[i-1]));by[i]=(float)(PhotoStudio.lum(bp[i+tw])-PhotoStudio.lum(bp[i-tw]));texture+=ax[i]*ax[i]+ay[i]*ay[i];}
-   if(texture/Math.max(1,(tw-2)*(th-2))<4)return null;
+   if(texture/Math.max(1,(tw-2)*(th-2))<4){diagnostic.append("low texture; ");return recover(a,b,diagnostic);}
    int range=Math.min(9,Math.min(tw,th)/6),margin=range+2,dx=0,dy=0;double best=-2;
    for(int sy=-range;sy<=range;sy++)for(int sx=-range;sx<=range;sx++){double cross=0,na=0,nb=0;
     for(int y=margin;y<th-margin;y+=2)for(int x=margin;x<tw-margin;x+=2){int i=y*tw+x,j=(y+sy)*tw+x+sx;cross+=ax[i]*bx[j]+ay[i]*by[j];na+=ax[i]*ax[i]+ay[i]*ay[i];nb+=bx[j]*bx[j]+by[j]*by[j];}
     double score=cross/Math.sqrt(Math.max(1,na*nb));if(score>best){best=score;dx=sx;dy=sy;}
    }
-   if(best<.48||Math.abs(dx)==range||Math.abs(dy)==range){
-    Shift alt=SceneProcessor.alignHdr(a,b);return verified(a,b,alt)?alt:null;
-   }
+   diagnostic.append(String.format(java.util.Locale.US,"raw180 %.2f (%d,%d); ",best,dx,dy));
+   if(best<.48||Math.abs(dx)==range||Math.abs(dy)==range)return recover(a,b,diagnostic);
    double fx=dx*w/(double)tw,fy=dy*h/(double)th;
    Shift standard=SceneProcessor.refine(a,b,fx,fy,.48);
-   if(standard!=null)return standard;
+   if(verified(a,b,standard)){diagnostic.append("log refinement accepted");return standard;}
+   diagnostic.append("log refinement/photometric check rejected; ");
    // Same-exposure JPEG bursts can have weak log gradients. Retry using
    // ordinary luma gradients and independently check photometric agreement.
    Shift fine=rawRefine(a,b,fx,fy,540,5,.55);
-   if(fine==null)return null;
+   if(fine==null)return recover(a,b,diagnostic);
    Shift ultra=rawRefine(a,b,fine.dx,fine.dy,1080,3,.50);
-   if(verified(a,b,ultra))return ultra;
-   return verified(a,b,fine)?fine:null;
+   if(verified(a,b,ultra)){diagnostic.append("raw ultra accepted");return ultra;}
+   if(verified(a,b,fine)){diagnostic.append("raw fine accepted");return fine;}
+   return recover(a,b,diagnostic);
   }finally{if(aa!=a)aa.recycle();if(bb!=b)bb.recycle();}
  }
- // Raw-luma gradient refinement for comparable-exposure frames only.
+ static Shift recover(Bitmap a,Bitmap b,StringBuilder diagnostic){
+  Shift alt=SceneProcessor.alignHdr(new SceneProcessor.GridPyramid(a),new SceneProcessor.GridPyramid(b),diagnostic);
+  if(alt==null)return null;
+  if(!verified(a,b,alt)){diagnostic.append("; photometric check rejected");return null;}
+  diagnostic.append("; photometric check accepted");return alt;
+ }
+ // Raw-luma gradient refinement. HDR additionally validates exposure and scene agreement.
  static Shift rawRefine(Bitmap a,Bitmap b,double dx,double dy,int size,int radius,double minimum){
   int w=a.getWidth(),h=a.getHeight(),tw=Math.max(3,(int)Math.round(w*Math.min(1,size/(double)Math.max(w,h)))),th=Math.max(3,(int)Math.round(h*Math.min(1,size/(double)Math.max(w,h))));
   Bitmap aa=Bitmap.createScaledBitmap(a,tw,th,true),bb=Bitmap.createScaledBitmap(b,tw,th,true);
@@ -52,7 +60,7 @@ final class NightStack {
     if(count<100||na/count<2||nb/count<2)continue;
     double score=cross/Math.sqrt(na*nb)-.0005*(Math.abs(sx-cx)+Math.abs(sy-cy));if(score>best){best=score;bestX=sx;bestY=sy;}
    }
-   if(best<minimum)return null;
+   if(best<minimum||Math.abs(bestX-cx)==radius||Math.abs(bestY-cy)==radius)return null;
    return new Shift((int)Math.round(bestX*w/(double)tw),(int)Math.round(bestY*h/(double)th));
   }finally{if(aa!=a)aa.recycle();if(bb!=b)bb.recycle();}
  }
@@ -80,16 +88,16 @@ final class NightStack {
  }
 
  static final class Accumulator{
-  final Bitmap ref,image;final byte[] weights;int frames=1;
+  final Bitmap ref,image;final byte[] weights;int frames=1;final StringBuilder diagnostics=new StringBuilder();int attempts=0;
   Accumulator(Bitmap a){ref=a;weights=new byte[a.getWidth()*a.getHeight()];java.util.Arrays.fill(weights,(byte)16);image=a.copy(Bitmap.Config.ARGB_8888,true);if(image==null)throw new IllegalStateException("Cannot allocate stack");}
   void add(Bitmap other){
-   Shift sh=align(ref,other);if(sh==null)return;
+   StringBuilder reason=new StringBuilder();Shift sh=align(ref,other,reason);diagnostics.append("\n  frame ").append(++attempts+1).append(": ").append(reason);if(sh==null){diagnostics.append("; rejected");return;}diagnostics.append("; shift ").append(sh.dx).append(",").append(sh.dy);
    int w=ref.getWidth(),h=ref.getHeight(),accepted=0;int[] rr=new int[w],oo=new int[w],aa=new int[w];double[] rl=new double[w];
    for(int y=0;y<h;y++){int yy=y+sh.dy;if(yy<0||yy>=h)continue;ref.getPixels(rr,0,w,0,y,w,1);other.getPixels(oo,0,w,0,yy,w,1);image.getPixels(aa,0,w,0,y,w,1);for(int x=0;x<w;x++)rl[x]=PhotoStudio.lum(rr[x]);
     for(int x=0;x<w;x++){int xx=x+sh.dx;if(xx<0||xx>=w)continue;int p=rr[x],q=oo[xx],v=aa[x];double l=rl[x],diff=Math.abs(PhotoStudio.lum(q)-l);double localEdge=Math.abs(rl[Math.max(0,x-1)]-rl[Math.min(w-1,x+1)]);double t=18+Math.sqrt(Math.max(0,l))*1.4,conf=Math.max(0,1-diff/t);if(localEdge>18)conf*=.72;int weight=(int)Math.round(16*conf*conf);if(weight<2)continue;int pos=y*w+x,old=weights[pos]&255,total=old+weight;weights[pos]=(byte)total;accepted++;
      aa[x]=Color.rgb((Color.red(v)*old+Color.red(q)*weight+total/2)/total,(Color.green(v)*old+Color.green(q)*weight+total/2)/total,(Color.blue(v)*old+Color.blue(q)*weight+total/2)/total);
     }image.setPixels(aa,0,w,0,y,w,1);
-   }if(accepted>0)frames++;
+   }if(accepted>0)frames++;diagnostics.append("; contributed pixels ").append(accepted);
   }
  }
 }
