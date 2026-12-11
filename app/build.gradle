@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.prolens.ai'
  compileSdk 36
- defaultConfig { applicationId 'com.prolens.ai'; minSdk 29; targetSdk 34; versionCode (System.getenv('GITHUB_RUN_NUMBER') ? 1000 + System.getenv('GITHUB_RUN_NUMBER').toInteger() * 100 + (System.getenv('GITHUB_RUN_ATTEMPT') ?: '1').toInteger() : 4); versionName (System.getenv('GITHUB_RUN_NUMBER') ? "0.4.${System.getenv('GITHUB_RUN_NUMBER')}.${System.getenv('GITHUB_RUN_ATTEMPT') ?: '1'}" : '0.4') }
+ defaultConfig { applicationId 'com.prolens.ai'; minSdk 29; targetSdk 34; versionCode (System.getenv('GITHUB_RUN_NUMBER') ? 1000 + System.getenv('GITHUB_RUN_NUMBER').toInteger() * 100 + (System.getenv('GITHUB_RUN_ATTEMPT') ?: '1').toInteger() : 5); versionName (System.getenv('GITHUB_RUN_NUMBER') ? "0.5.${System.getenv('GITHUB_RUN_NUMBER')}.${System.getenv('GITHUB_RUN_ATTEMPT') ?: '1'}" : '0.5') }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
