@@ -50,6 +50,28 @@ final class SceneProcessor {
   int supported=0;for(int i=0;i<4;i++){if(seen[i]>=20){supported++;if(rejected[i]/(double)seen[i]>=.25)return false;}}
   return supported>=3;
  }
+ // A JPEG bracket is not a linear sensor exposure: tone mapping and clipping
+ // can invalidate the global residual test even after sound registration.
+ // Permit a partial merge only with distributed, locally usable evidence.
+ static final class Agreement {
+  int eligible, samples, good, supported; boolean accepted;
+  String detail(){return String.format(java.util.Locale.US,"usable %d/%d, coverage %d/%d, regions %d/4",good,samples,samples,eligible,supported);}
+ }
+ static Agreement partialAgreement(Bitmap ref,Bitmap other,double gain,NightStack.Shift sh){
+  Agreement a=new Agreement();int w=ref.getWidth(),h=ref.getHeight(),step=Math.max(2,Math.min(w,h)/120);
+  int[] seen=new int[4],good=new int[4];
+  for(int y=step;y<h-step;y+=step)for(int x=step;x<w-step;x+=step){
+   int xx=x+sh.dx,yy=y+sh.dy;if(xx<0||xx>=w||yy<0||yy>=h)continue;
+   double l=luma(ref.getPixel(x,y)),pred=l*gain;if(l<.025||l>.78)continue;a.eligible++;
+   if(pred<.035||pred>.75)continue;
+   double b=luma(other.getPixel(xx,yy));int tile=(x>=w/2?1:0)+(y>=h/2?2:0);
+   a.samples++;seen[tile]++;
+   if(b>=.015&&b<=.92&&Math.abs(l-b/gain)<=.04+.30*l){a.good++;good[tile]++;}
+  }
+  boolean regionsOk=true;for(int i=0;i<4;i++){if(seen[i]>=25){a.supported++;if(good[i]<seen[i]*.55)regionsOk=false;}}
+  a.accepted=a.samples>=120&&a.samples>=a.eligible*.25&&a.good>=a.samples*.70&&a.supported>=3&&regionsOk;
+  return a;
+ }
  static double weight(int c){double l=PhotoStudio.lum(c)/255.0;return Math.max(.002,1-2*Math.abs(l-.5));}
  static double mix(int x,int y,int z,double wa,double wb,double wc,double gb,double gc,double denom){return (wa*LIN[x]+wb*LIN[y]/gb+wc*LIN[z]/gc)/denom;}
  // HDR registration uses log-luminance gradients rather than raw JPEG brightness.
@@ -94,7 +116,7 @@ final class SceneProcessor {
   return new NightStack.Shift((int)Math.round(fine.x*a.getWidth()/(double)f.w),(int)Math.round(fine.y*a.getHeight()/(double)f.h));
  }
  static final class HdrResult {final Bitmap image;final int frames;final String detail;HdrResult(Bitmap image,int frames,String detail){this.image=image;this.frames=frames;this.detail=detail;}}
- static final class Bracket {NightStack.Shift shift;double gain=1;String reason="missing";boolean valid(){return shift!=null;}}
+ static final class Bracket {NightStack.Shift shift;double gain=1;boolean partial;String reason="missing";boolean valid(){return shift!=null;}}
  static Bracket check(Bitmap a,Bitmap b,double ev,boolean dark){
   Bracket r=new Bracket();if(b==null||a.getWidth()!=b.getWidth()||a.getHeight()!=b.getHeight()){r.reason="missing or different dimensions";return r;}
   NightStack.Shift shift=alignHdr(a,b);if(shift==null){r.reason="alignment rejected";return r;}
@@ -102,8 +124,9 @@ final class SceneProcessor {
   if(dark?gb>=.94:gb<=1.06){r.reason=String.format(java.util.Locale.US,"insufficient exposure change (%.2fx)",gb);return r;}
   boolean standard=stable(a,b,gb,shift);
   boolean reliableDark=!standard&&dark&&stableDarkReliable(a,b,gb,shift);
-  if(!standard&&!reliableDark){r.reason=String.format(java.util.Locale.US,"scene disagreement (%.2fx)",gb);return r;}
-  r.shift=shift;r.gain=gb;r.reason=String.format(java.util.Locale.US,"accepted %.2fx shift %d,%d",gb,shift.dx,shift.dy)+(reliableDark?" (reliable dark samples)":"");return r;
+  Agreement partial=null;
+  if(!standard&&!reliableDark){partial=partialAgreement(a,b,gb,shift);if(!partial.accepted){r.reason=String.format(java.util.Locale.US,"scene disagreement (%.2fx; %s)",gb,partial.detail());return r;}}
+  r.shift=shift;r.gain=gb;r.partial=partial!=null;r.reason=String.format(java.util.Locale.US,"accepted %.2fx shift %d,%d",gb,shift.dx,shift.dy)+(reliableDark?" (reliable dark samples)":partial!=null?" (partial agreement; "+partial.detail()+")":"");return r;
  }
  static Bitmap merge(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){return mergeDetailed(a,b,c,lowEv,highEv).image;}
  static HdrResult mergeDetailed(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){
@@ -118,6 +141,11 @@ final class SceneProcessor {
    for(int x=0;x<w;x++){int p=aa[x],bx=sb==null?-1:x+sb.dx,cx=sc==null?-1:x+sc.dx;boolean validB=bv&&bx>=0&&bx<w,validC=cv&&cx>=0&&cx<w;int q=validB?bb[bx]:p,r=validC?cc[cx]:p;double l=luma(p),wa=weight(p),wb=validB?weight(q):0,wc=validC?weight(r):0;
     // Prefer reference when local exposures disagree; preserve moving objects.
     if(l>.02&&l<.85){if(Math.abs(l-luma(q)/gb)>.045+.34*l)wb=0;if(Math.abs(l-luma(r)/gc)>.045+.34*l)wc=0;}
+    // Partial brackets may contribute only where the reference can verify agreement.
+    // Retain the conservative base image in clipped, very dark, or moving regions.
+    if(dark.partial&&(l<.025||l>.78||l*gb<.035||l*gb>.75||luma(q)<.015||luma(q)>.92||Math.abs(l-luma(q)/gb)>.04+.30*l))wb=0;
+    if(light.partial&&(l<.025||l>.78||l*gc<.035||l*gc>.75||luma(r)<.015||luma(r)>.92||Math.abs(l-luma(r)/gc)>.04+.30*l))wc=0;
+    if(dark.partial)wb*=.65;if(light.partial)wc*=.65;
     // The dark frame is useful for highlight recovery, not noisy near-black shadows.
     if(wb>0)wb*=Math.max(0,Math.min(1,(l*gb-.012)/.035));
     // Anchor well-exposed texture to the reference to limit blur from residual registration error.
