@@ -110,6 +110,43 @@ final class SceneProcessor {
   a.accepted=a.samples>=120&&a.samples>=a.eligible*.25&&a.good>=a.samples*.70&&a.supported>=3&&regionsOk;
   return a;
  }
+ // Regional recovery is intentionally dark-only. Require two independent
+ // checkerboard sample sets to pass in each tile before admitting any pixels.
+ static final class RegionalDark {
+  static final int N=6;
+  final boolean[] safe=new boolean[N*N]; int tiles, heldGood;
+  double weightAt(int x,int y,int w,int h){
+   double gx=x*N/(double)w,gy=y*N/(double)h;
+   int tx=Math.min(N-1,(int)gx),ty=Math.min(N-1,(int)gy);
+   if(!safe[ty*N+tx])return 0;
+   double fx=gx-tx,fy=gy-ty,fade=1;
+   if(tx==0||!safe[ty*N+tx-1])fade=Math.min(fade,fx*8);
+   if(tx==N-1||!safe[ty*N+tx+1])fade=Math.min(fade,(1-fx)*8);
+   if(ty==0||!safe[(ty-1)*N+tx])fade=Math.min(fade,fy*8);
+   if(ty==N-1||!safe[(ty+1)*N+tx])fade=Math.min(fade,(1-fy)*8);
+   return Math.max(0,Math.min(1,fade));
+  }
+ }
+ static RegionalDark regionalDark(Bitmap ref,Bitmap other,double gain,NightStack.Shift sh){
+  int w=ref.getWidth(),h=ref.getHeight(),step=Math.max(2,Math.min(w,h)/160),n=RegionalDark.N;
+  int[][] seen=new int[2][n*n],good=new int[2][n*n];
+  for(int y=step;y<h-step;y+=step)for(int x=step;x<w-step;x+=step){
+   int xx=x+sh.dx,yy=y+sh.dy;if(xx<0||xx>=w||yy<0||yy>=h)continue;
+   double l=luma(ref.getPixel(x,y)),pred=l*gain;
+   if(l<.025||l>.78||pred<.035||pred>.75)continue;
+   int tile=(y*n/h)*n+x*n/w,fold=(x/step+y/step)&1;
+   seen[fold][tile]++;
+   double b=luma(other.getPixel(xx,yy));
+   if(b>=.015&&b<=.92&&Math.abs(l-b/gain)<=.035+.26*l)good[fold][tile]++;
+  }
+  RegionalDark result=new RegionalDark();int quadrants=0;
+  for(int i=0;i<n*n;i++){
+   if(seen[0][i]<25||seen[1][i]<25||good[0][i]<.82*seen[0][i]||good[1][i]<.82*seen[1][i])continue;
+   result.safe[i]=true;result.tiles++;result.heldGood+=good[1][i];
+   int quadrant=(i%n>=n/2?1:0)+(i/n>=n/2?2:0);quadrants|=1<<quadrant;
+  }
+  return result.tiles>=3&&result.heldGood>=200&&Integer.bitCount(quadrants)>=2?result:null;
+ }
  static double weight(int c){double l=PhotoStudio.lum(c)/255.0;return Math.max(.002,1-2*Math.abs(l-.5));}
  static double mix(int x,int y,int z,double wa,double wb,double wc,double gb,double gc,double denom){return (wa*LIN[x]+wb*LIN[y]/gb+wc*LIN[z]/gc)/denom;}
  // HDR registration uses log-luminance gradients rather than raw JPEG brightness.
@@ -154,7 +191,7 @@ final class SceneProcessor {
   return new NightStack.Shift((int)Math.round(fine.x*a.getWidth()/(double)f.w),(int)Math.round(fine.y*a.getHeight()/(double)f.h));
  }
  static final class HdrResult {final Bitmap image;final int frames;final String detail;HdrResult(Bitmap image,int frames,String detail){this.image=image;this.frames=frames;this.detail=detail;}}
- static final class Bracket {NightStack.Shift shift;double gain=1;boolean partial;DarkCurve curve;String reason="missing";boolean valid(){return shift!=null;}}
+ static final class Bracket {NightStack.Shift shift;double gain=1;boolean partial;DarkCurve curve;RegionalDark regional;String reason="missing";boolean valid(){return shift!=null;}}
  static Bracket check(Bitmap a,Bitmap b,double ev,boolean dark){
   Bracket r=new Bracket();if(b==null||a.getWidth()!=b.getWidth()||a.getHeight()!=b.getHeight()){r.reason="missing or different dimensions";return r;}
   NightStack.Shift shift=alignHdr(a,b);if(shift==null){r.reason="alignment rejected";return r;}
@@ -173,9 +210,10 @@ final class SceneProcessor {
      if(held.accepted&&held.good/(double)Math.max(1,held.samples)>=baseline.good/(double)Math.max(1,baseline.samples)+.03){partial=held;r.curve=candidate;}
     }
    }
-   if(!partial.accepted){r.reason=String.format(java.util.Locale.US,"scene disagreement (%.2fx; %s)",gb,partial.detail());return r;}
+   if(!partial.accepted&&dark)r.regional=regionalDark(a,b,gb,shift);
+   if(!partial.accepted&&r.regional==null){r.reason=String.format(java.util.Locale.US,"scene disagreement (%.2fx; %s)",gb,partial.detail());return r;}
   }
-  r.shift=shift;r.gain=gb;r.partial=partial!=null;r.reason=String.format(java.util.Locale.US,"accepted %.2fx shift %d,%d",gb,shift.dx,shift.dy)+(reliableDark?" (reliable dark samples)":partial!=null?(r.curve!=null?" (tone-aware partial; ":" (partial agreement; ")+partial.detail()+")":"");return r;
+  r.shift=shift;r.gain=gb;r.partial=partial!=null;r.reason=String.format(java.util.Locale.US,"accepted %.2fx shift %d,%d",gb,shift.dx,shift.dy)+(r.regional!=null?" (regional recovery; "+r.regional.tiles+"/36 tiles; held good "+r.regional.heldGood+")":reliableDark?" (reliable dark samples)":partial!=null?(r.curve!=null?" (tone-aware partial; ":" (partial agreement; ")+partial.detail()+")":"");return r;
  }
  static Bitmap merge(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){return mergeDetailed(a,b,c,lowEv,highEv).image;}
  static HdrResult mergeDetailed(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){
@@ -195,6 +233,11 @@ final class SceneProcessor {
     if(dark.partial&&(l<.025||l>.78||l*gb<.035||l*gb>.75||luma(q)<.015||luma(q)>.92||Math.abs(l-luma(q)/localGb)>.04+.30*l))wb=0;
     if(light.partial&&(l<.025||l>.78||l*gc<.035||l*gc>.75||luma(r)<.015||luma(r)>.92||Math.abs(l-luma(r)/gc)>.04+.30*l))wc=0;
     if(dark.partial)wb*=dark.curve==null?.65:.45;if(light.partial)wc*=.65;
+    if(dark.regional!=null){
+     double bL=luma(q);
+     if(Math.abs(l-bL/localGb)>.035+.26*l)wb=0;
+     else wb*=.55*dark.regional.weightAt(x,y,w,h);
+    }
     // The dark frame is useful for highlight recovery, not noisy near-black shadows.
     if(wb>0)wb*=Math.max(0,Math.min(1,(l*localGb-.012)/.035));
     // Anchor well-exposed texture to the reference to limit blur from residual registration error.
