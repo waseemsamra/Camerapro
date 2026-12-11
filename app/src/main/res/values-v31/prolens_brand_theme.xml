@@ -1,0 +1,7 @@
+<resources>
+  <style name="ProLensBrandTheme" parent="ProLensBrandBase">
+    <item name="android:windowSplashScreenBackground">#0C0D10</item>
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/prolens_icon</item>
+    <item name="android:windowSplashScreenIconBackgroundColor">#0C0D10</item>
+  </style>
+</resources>
