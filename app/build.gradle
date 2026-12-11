@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
  namespace 'com.prolens.ai'
  compileSdk 36
- defaultConfig { applicationId 'com.prolens.ai'; minSdk 29; targetSdk 34; versionCode (System.getenv('GITHUB_RUN_NUMBER') ? 1000 + System.getenv('GITHUB_RUN_NUMBER').toInteger() * 100 + (System.getenv('GITHUB_RUN_ATTEMPT') ?: '1').toInteger() : 7); versionName (System.getenv('GITHUB_RUN_NUMBER') ? "0.7.${System.getenv('GITHUB_RUN_NUMBER')}.${System.getenv('GITHUB_RUN_ATTEMPT') ?: '1'}" : '0.7') }
+ defaultConfig { applicationId 'com.prolens.ai'; minSdk 29; targetSdk 34; versionCode (System.getenv('GITHUB_RUN_NUMBER') ? 1000 + System.getenv('GITHUB_RUN_NUMBER').toInteger() * 100 + (System.getenv('GITHUB_RUN_ATTEMPT') ?: '1').toInteger() : 8); versionName (System.getenv('GITHUB_RUN_NUMBER') ? "0.8.${System.getenv('GITHUB_RUN_NUMBER')}.${System.getenv('GITHUB_RUN_ATTEMPT') ?: '1'}" : '0.8') }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
@@ -12,4 +12,5 @@ dependencies {
  implementation 'androidx.camera:camera-view:1.5.3'
  implementation 'androidx.camera:camera-extensions:1.5.3'
  implementation 'com.google.mlkit:face-detection:16.1.7'
+ implementation 'com.google.mlkit:segmentation-selfie:16.0.0-beta6'
 }

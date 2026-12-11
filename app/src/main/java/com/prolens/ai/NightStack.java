@@ -36,4 +36,18 @@ final class NightStack {
    }out.setPixels(row,0,w,0,y,w,1);
   }return new Result(out,n);
  }
+
+ static final class Accumulator{
+  final Bitmap ref,image;final byte[] weights;int frames=1;
+  Accumulator(Bitmap a){ref=a;weights=new byte[a.getWidth()*a.getHeight()];java.util.Arrays.fill(weights,(byte)16);image=a.copy(Bitmap.Config.ARGB_8888,true);if(image==null)throw new IllegalStateException("Cannot allocate stack");}
+  void add(Bitmap other){
+   Shift sh=align(ref,other);if(sh==null)return;
+   int w=ref.getWidth(),h=ref.getHeight(),accepted=0;int[] rr=new int[w],oo=new int[w],aa=new int[w];
+   for(int y=0;y<h;y++){int yy=y+sh.dy;if(yy<0||yy>=h)continue;ref.getPixels(rr,0,w,0,y,w,1);other.getPixels(oo,0,w,0,yy,w,1);image.getPixels(aa,0,w,0,y,w,1);
+    for(int x=0;x<w;x++){int xx=x+sh.dx;if(xx<0||xx>=w)continue;int p=rr[x],q=oo[xx],v=aa[x];double l=PhotoStudio.lum(p),diff=Math.abs(PhotoStudio.lum(q)-l);double t=18+Math.sqrt(Math.max(0,l))*1.4,conf=Math.max(0,1-diff/t);int weight=(int)Math.round(16*conf*conf);if(weight<2)continue;int pos=y*w+x,old=weights[pos]&255,total=old+weight;weights[pos]=(byte)total;accepted++;
+     aa[x]=Color.rgb((Color.red(v)*old+Color.red(q)*weight+total/2)/total,(Color.green(v)*old+Color.green(q)*weight+total/2)/total,(Color.blue(v)*old+Color.blue(q)*weight+total/2)/total);
+    }image.setPixels(aa,0,w,0,y,w,1);
+   }if(accepted>0)frames++;
+  }
+ }
 }

@@ -32,7 +32,7 @@ final class PortraitProcessor {
      if(l<25||l>220)continue;
      sum+=l;cast+=g-(red*.60+b*.40);n++;
     }
-    if(n>30){double mean=sum/n;double green=clamp((cast/n-3)*.78,0,40);double lift=clamp((125-mean)*.32,0,27);result.add(new Region(cx,cy,rx,ry,green,lift));}
+    if(n>30){double mean=sum/n;double green=clamp((cast/n-3)*.78,0,40);double lift=clamp((137-mean)*.40,0,32);result.add(new Region(cx,cy,rx,ry,green,lift));}
    }
   }catch(Exception ignored){}finally{if(d!=null)d.close();if(small!=null&&small!=src)small.recycle();}
   return result;
@@ -59,7 +59,7 @@ final class PortraitProcessor {
     double corr=Math.min(fix+mask*local*.24,local*.85)*visible;
     r+=corr*.53;g-=corr*.48;b+=corr*.43;
     double exposure=lift*visible*clamp((205-l)/120,0,1);
-    if(night)exposure+=8*shadow*visible;
+    if(night)exposure+=10*shadow*visible;
     if(!hdr&&l>215)exposure-=Math.min(7,(l-215)*.15);
     row[x]=Color.rgb(PhotoStudio.clamp(r+exposure),PhotoStudio.clamp(g+exposure),PhotoStudio.clamp(b+exposure));
    }
