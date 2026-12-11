@@ -163,9 +163,12 @@ final class SceneProcessor {
  }
  static final class Match {int x,y;double score=-2;}
  static Match search(Grid a,Grid b,int cx,int cy,int radius){
-  Match m=new Match();int margin=Math.max(Math.abs(cx),Math.abs(cy))+radius+2;int stride=Math.max(a.w,a.h)>800?3:2;
+  Match m=new Match();int stride=Math.max(a.w,a.h)>800?3:2;
+  // Use a common overlap rectangle for all candidates, independently per axis.
+  int left=Math.max(1,1-cx+radius),right=Math.min(a.w-1,b.w-1-cx-radius);
+  int top=Math.max(1,1-cy+radius),bottom=Math.min(a.h-1,b.h-1-cy-radius);
   for(int dy=cy-radius;dy<=cy+radius;dy++)for(int dx=cx-radius;dx<=cx+radius;dx++){double cross=0,na=0,nb=0;int n=0;
-   for(int y=margin;y<a.h-margin;y+=stride)for(int x=margin;x<a.w-margin;x+=stride){int i=y*a.w+x,j=(y+dy)*b.w+x+dx;if(!a.valid[i]||!b.valid[j])continue;double ax=a.gx[i],ay=a.gy[i],bx=b.gx[j],by=b.gy[j];cross+=ax*bx+ay*by;na+=ax*ax+ay*ay;nb+=bx*bx+by*by;n++;}
+   for(int y=top;y<bottom;y+=stride)for(int x=left;x<right;x+=stride){int i=y*a.w+x,j=(y+dy)*b.w+x+dx;if(!a.valid[i]||!b.valid[j])continue;double ax=a.gx[i],ay=a.gy[i],bx=b.gx[j],by=b.gy[j];cross+=ax*bx+ay*by;na+=ax*ax+ay*ay;nb+=bx*bx+by*by;n++;}
    if(n<80||na/n<.0005||nb/n<.0005)continue;double v=cross/Math.sqrt(na*nb)-.0003*(Math.abs(dx)+Math.abs(dy));if(v>m.score){m.score=v;m.x=dx;m.y=dy;}
   }return m;
  }
