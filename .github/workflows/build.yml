@@ -39,3 +39,52 @@ jobs:
           name: ProLensAI-Studio-v1.0-rc6-${{ github.run_number }}-${{ github.run_attempt }}
           path: dist/*.apk
           if-no-files-found: error
+
+      - name: Build unsigned release bundle
+        if: github.ref_name == 'play-release-v5'
+        run: gradle :app:bundleRelease --no-daemon
+      - name: Upload unsigned bundle for validation only
+        if: github.ref_name == 'play-release-v5'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProLensAI-UNSIGNED-release-bundle-${{ github.run_number }}-${{ github.run_attempt }}
+          path: app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+      - name: Verify 16 KB native library alignment
+        if: github.ref_name == 'play-release-v5'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          "$SDK_ROOT/build-tools/36.0.0/zipalign" -c -P 16 -v 4 app/build/outputs/apk/debug/app-debug.apk
+          python3 - <<'PY'
+          import glob, struct, zipfile
+          errors = []
+          seen = 0
+          for path in ['app/build/outputs/apk/debug/app-debug.apk', *glob.glob('app/build/outputs/bundle/release/*.aab')]:
+              with zipfile.ZipFile(path) as archive:
+                  for name in archive.namelist():
+                      if not name.endswith('.so') or not any('/'+abi+'/' in name for abi in ('arm64-v8a','x86_64')):
+                          continue
+                      seen += 1
+                      data = archive.read(name)
+                      if data[:5] != b'\x7fELF\x02' or data[5] not in (1, 2):
+                          errors.append((path, name, 'invalid ELF64'))
+                          continue
+                      endian = '<' if data[5] == 1 else '>'
+                      phoff = struct.unpack_from(endian+'Q', data, 32)[0]
+                      entsize, count = struct.unpack_from(endian+'HH', data, 54)
+                      for i in range(count):
+                          off = phoff + i*entsize
+                          kind = struct.unpack_from(endian+'I', data, off)[0]
+                          if kind == 1:
+                              offset, vaddr = struct.unpack_from(endian+'QQ', data, off+8)
+                              align = struct.unpack_from(endian+'Q', data, off+48)[0]
+                              if align < 16384 or (vaddr-offset) % 16384:
+                                  errors.append((path, name, 'PT_LOAD alignment '+str(align)))
+          print('Native 64-bit libraries checked:', seen)
+          for issue in errors:
+              print('ERROR:', *issue)
+          if errors:
+              raise SystemExit('16 KB alignment check failed; review native dependencies')
+          PY
