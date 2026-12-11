@@ -147,7 +147,9 @@ final class SceneProcessor {
   }
   return result.tiles>=3&&result.heldGood>=200&&Integer.bitCount(quadrants)>=2?result:null;
  }
- static double weight(int c){double l=PhotoStudio.lum(c)/255.0;return Math.max(.002,1-2*Math.abs(l-.5));}
+ static double weight(int c){return weightLuma(PhotoStudio.lum(c));}
+ static double weightLuma(double encodedLuma){double l=encodedLuma/255.0;return Math.max(.002,1-2*Math.abs(l-.5));}
+ static void encodedRow(int[] pixels,double[] luma){for(int x=0;x<pixels.length;x++)luma[x]=PhotoStudio.lum(pixels[x]);}
  static double mix(int x,int y,int z,double wa,double wb,double wc,double gb,double gc,double denom){return (wa*LIN[x]+wb*LIN[y]/gb+wc*LIN[z]/gc)/denom;}
  // HDR registration uses log-luminance gradients rather than raw JPEG brightness.
  static final class Grid {
@@ -224,29 +226,32 @@ final class SceneProcessor {
   int usedB=0,usedC=0;
   Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);int[] aa=new int[w],bb=new int[w],cc=new int[w],rr=new int[w],prev=new int[w],next=new int[w];
   a.getPixels(aa,0,w,0,0,w,1);System.arraycopy(aa,0,prev,0,w);a.getPixels(next,0,w,0,Math.min(1,h-1),w,1);
+  // Reuse encoded reference luminance across the three rolling rows.
+  double[] aY=new double[w],prevY=new double[w],nextY=new double[w];encodedRow(aa,aY);System.arraycopy(aY,0,prevY,0,w);encodedRow(next,nextY);
   for(int y=0;y<h;y++){boolean bv=sb!=null&&y+sb.dy>=0&&y+sb.dy<h,cv=sc!=null&&y+sc.dy>=0&&y+sc.dy<h;if(bv)b.getPixels(bb,0,w,0,y+sb.dy,w,1);if(cv)c.getPixels(cc,0,w,0,y+sc.dy,w,1);
-   for(int x=0;x<w;x++){int p=aa[x],bx=sb==null?-1:x+sb.dx,cx=sc==null?-1:x+sc.dx;boolean validB=bv&&bx>=0&&bx<w,validC=cv&&cx>=0&&cx<w;int q=validB?bb[bx]:p,r=validC?cc[cx]:p;double l=luma(p),localGb=dark.curve==null?gb:dark.curve.at(l),wa=weight(p),wb=validB?weight(q):0,wc=validC?weight(r):0;
+   for(int x=0;x<w;x++){int p=aa[x],bx=sb==null?-1:x+sb.dx,cx=sc==null?-1:x+sc.dx;boolean validB=bv&&bx>=0&&bx<w,validC=cv&&cx>=0&&cx<w;int q=validB?bb[bx]:p,r=validC?cc[cx]:p;double l=luma(p),qL=validB?luma(q):l,rL=validC?luma(r):l,localGb=dark.curve==null?gb:dark.curve.at(l),wa=weightLuma(aY[x]),wb=validB?weight(q):0,wc=validC?weight(r):0;
+    // Cache linear luminance and normalized exposures; keep all rejection thresholds unchanged.
+    double qNorm=qL/localGb,rNorm=rL/gc;
     // Prefer reference when local exposures disagree; preserve moving objects.
-    if(l>.02&&l<.85){if(Math.abs(l-luma(q)/localGb)>.045+.34*l)wb=0;if(Math.abs(l-luma(r)/gc)>.045+.34*l)wc=0;}
+    if(l>.02&&l<.85){if(Math.abs(l-qNorm)>.045+.34*l)wb=0;if(Math.abs(l-rNorm)>.045+.34*l)wc=0;}
     // Partial brackets may contribute only where the reference can verify agreement.
     // Retain the conservative base image in clipped, very dark, or moving regions.
-    if(dark.partial&&(l<.025||l>.78||l*gb<.035||l*gb>.75||luma(q)<.015||luma(q)>.92||Math.abs(l-luma(q)/localGb)>.04+.30*l))wb=0;
-    if(light.partial&&(l<.025||l>.78||l*gc<.035||l*gc>.75||luma(r)<.015||luma(r)>.92||Math.abs(l-luma(r)/gc)>.04+.30*l))wc=0;
+    if(dark.partial&&(l<.025||l>.78||l*gb<.035||l*gb>.75||qL<.015||qL>.92||Math.abs(l-qNorm)>.04+.30*l))wb=0;
+    if(light.partial&&(l<.025||l>.78||l*gc<.035||l*gc>.75||rL<.015||rL>.92||Math.abs(l-rNorm)>.04+.30*l))wc=0;
     if(dark.partial)wb*=dark.curve==null?.65:.45;if(light.partial)wc*=.65;
     if(dark.regional!=null){
-     double bL=luma(q);
-     if(Math.abs(l-bL/localGb)>.035+.26*l)wb=0;
+     if(Math.abs(l-qNorm)>.035+.26*l)wb=0;
      else wb*=.55*dark.regional.weightAt(x,y,w,h);
     }
     // The dark frame is useful for highlight recovery, not noisy near-black shadows.
     if(wb>0)wb*=Math.max(0,Math.min(1,(l*localGb-.012)/.035));
     // Anchor well-exposed texture to the reference to limit blur from residual registration error.
-    if(l>.035&&l<.72){double horizontal=Math.abs(PhotoStudio.lum(aa[Math.max(0,x-1)])-PhotoStudio.lum(aa[Math.min(w-1,x+1)]));double vertical=Math.abs(PhotoStudio.lum(prev[x])-PhotoStudio.lum(next[x]));double protect=Math.max(0,Math.min(1,(Math.max(horizontal,vertical)-7)/23));double exposed=Math.min(1,Math.min((l-.035)/.065,(.72-l)/.12));wa*=1+1.35*protect*exposed;}if(wb>.025)usedB++;if(wc>.025)usedC++;
+    if(l>.035&&l<.72){double horizontal=Math.abs(aY[Math.max(0,x-1)]-aY[Math.min(w-1,x+1)]);double vertical=Math.abs(prevY[x]-nextY[x]);double protect=Math.max(0,Math.min(1,(Math.max(horizontal,vertical)-7)/23));double exposed=Math.min(1,Math.min((l-.035)/.065,(.72-l)/.12));wa*=1+1.35*protect*exposed;}if(wb>.025)usedB++;if(wc>.025)usedC++;
     double den=wa+wb+wc,red=mix(Color.red(p),Color.red(q),Color.red(r),wa,wb,wc,localGb,gc,den),green=mix(Color.green(p),Color.green(q),Color.green(r),wa,wb,wc,localGb,gc,den),blue=mix(Color.blue(p),Color.blue(q),Color.blue(r),wa,wb,wc,localGb,gc,den);
     double lum=.2126*red+.7152*green+.0722*blue;
     double mapped=lum<.5?lum+.13*Math.sqrt(Math.max(0,lum))*(1-lum)*(1-lum):.5+(lum-.5)/(1+1.15*(lum-.5));double scale=mapped/Math.max(.0001,lum);
     rr[x]=Color.rgb(srgb(red*scale),srgb(green*scale),srgb(blue*scale));
-   }out.setPixels(rr,0,w,0,y,w,1);int[] tmp=prev;prev=aa;aa=next;next=tmp;if(y+1<h)a.getPixels(next,0,w,0,Math.min(h-1,y+2),w,1);
+   }out.setPixels(rr,0,w,0,y,w,1);int[] tmp=prev;prev=aa;aa=next;next=tmp;double[] tmpY=prevY;prevY=aY;aY=nextY;nextY=tmpY;if(y+1<h){a.getPixels(next,0,w,0,Math.min(h-1,y+2),w,1);encodedRow(next,nextY);}
   }int frames=1+(usedB>0?1:0)+(usedC>0?1:0);if(frames==1){out.recycle();return new HdrResult(null,1,detail+"; all pixels rejected");}return new HdrResult(out,frames,detail+"; contributed pixels dark="+usedB+", light="+usedC);
  }
 }
