@@ -47,15 +47,15 @@ final class CameraBenchmark {
  private String analyze(int st,int n,File[] batch,long start,long end,double lo,double hi)throws Exception{
   if(n==0)return MODES[st]+": capture failed\n\n";
   Bitmap a=null,b=null,c=null,stack=null,out=null;
-  int used=1;String method="Camera JPEG";boolean haze=false;long processing=SystemClock.elapsedRealtime();
+  int used=1;String method="Camera JPEG",hdrDetail="";boolean haze=false;long processing=SystemClock.elapsedRealtime();
   try{a=PhotoStudio.load(activity,Uri.fromFile(batch[0]),budget);
-   if(st==1){boolean merged=false;if(n>=3){try{b=PhotoStudio.load(activity,Uri.fromFile(batch[1]),budget);c=PhotoStudio.load(activity,Uri.fromFile(batch[2]),budget);stack=SceneProcessor.merge(a,b,c,lo,hi);merged=stack!=null;}catch(Exception|OutOfMemoryError ignored){}finally{if(b!=null){b.recycle();b=null;}if(c!=null){c.recycle();c=null;}}}
-    if(stack==null)stack=SceneProcessor.adaptive(a,"High contrast");out=PortraitProcessor.enhance(stack,"High contrast");used=merged?3:1;method=merged?"3-exposure merge":"Single-frame tone map (fallback)";
+   if(st==1){boolean merged=false;if(n>=3){try{b=PhotoStudio.load(activity,Uri.fromFile(batch[1]),budget);c=PhotoStudio.load(activity,Uri.fromFile(batch[2]),budget);SceneProcessor.HdrResult hdr=SceneProcessor.mergeDetailed(a,b,c,lo,hi);stack=hdr.image;used=hdr.frames;hdrDetail=hdr.detail;merged=stack!=null;}catch(Exception|OutOfMemoryError error){hdrDetail="HDR processing: "+error.getClass().getSimpleName();}finally{if(b!=null){b.recycle();b=null;}if(c!=null){c.recycle();c=null;}}}
+    if(stack==null)stack=SceneProcessor.adaptive(a,"High contrast");out=PortraitProcessor.enhance(stack,"High contrast");if(!merged)used=1;method=merged?used+"-exposure merge":"Single-frame tone map (fallback)";if(hdrDetail.isEmpty())hdrDetail="Exposure bracket incomplete or unsupported";
    }else if(st>=2){NightStack.Accumulator acc=new NightStack.Accumulator(a);stack=acc.image;for(int i=1;i<n;i++){if(canceled)break;Bitmap frame=null;try{frame=PhotoStudio.load(activity,Uri.fromFile(batch[i]),budget);acc.add(frame);}catch(Exception|OutOfMemoryError ignored){}finally{if(frame!=null)frame.recycle();}}used=acc.frames;if(st==3)haze=ClarityProcessor.applyInPlace(stack,false);out=PortraitProcessor.enhance(stack,st==3?"Mixed light":"Low light");method=used>1?"Aligned stack":"Single-frame fallback";if(haze)method+=" + clarity";}
    if(canceled)return "";
    Bitmap result=out==null?a:out;String prefix="ProLens_Benchmark_"+run+"_"+(st+1)+"_"+MODES[st].replace(' ','_');
    if(st==0)copyOriginal(batch[0],prefix+".jpg");else PhotoStudio.save(activity,result,prefix);
-   String metrics=stats(result);
+   String metrics=stats(result);if(st==1)metrics+="\nHDR diagnostic: "+hdrDetail;
    return String.format(Locale.US,"%d. %s\n%s • %d/%d frames used/captured\nAnalysis: %d × %d\n%s\nCapture %.2fs • processing/save/metrics %.2fs\n\n",st+1,MODES[st],method,used,n,result.getWidth(),result.getHeight(),metrics,(end-start)/1000.0,(SystemClock.elapsedRealtime()-processing)/1000.0);
   }finally{if(a!=null)a.recycle();if(b!=null)b.recycle();if(c!=null)c.recycle();if(stack!=null)stack.recycle();if(out!=null)out.recycle();}
  }

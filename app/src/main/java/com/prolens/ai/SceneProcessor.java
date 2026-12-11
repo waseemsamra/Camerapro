@@ -31,21 +31,56 @@ final class SceneProcessor {
  }
  static double weight(int c){double l=PhotoStudio.lum(c)/255.0;return Math.max(.002,1-2*Math.abs(l-.5));}
  static double mix(int x,int y,int z,double wa,double wb,double wc,double gb,double gc,double denom){return (wa*LIN[x]+wb*LIN[y]/gb+wc*LIN[z]/gc)/denom;}
- static Bitmap merge(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){
-  int w=a.getWidth(),h=a.getHeight();if(b.getWidth()!=w||b.getHeight()!=h||c.getWidth()!=w||c.getHeight()!=h)return null;
-  NightStack.Shift sb=NightStack.align(a,b),sc=NightStack.align(a,c);if(sb==null||sc==null)return null;
-  double gb=gain(a,b,Math.pow(2,lowEv),sb),gc=gain(a,c,Math.pow(2,highEv),sc);
-  if(!Double.isFinite(gb)||!Double.isFinite(gc)||gb>=.90||gc<=1.10||!stable(a,b,gb,sb)||!stable(a,c,gc,sc))return null;
+ // HDR registration uses log-luminance gradients rather than raw JPEG brightness.
+ static final class Grid {
+  final int w,h;final float[] gx,gy;final boolean[] valid;
+  Grid(Bitmap src,int max){double scale=Math.min(1,max/(double)Math.max(src.getWidth(),src.getHeight()));w=Math.max(3,(int)Math.round(src.getWidth()*scale));h=Math.max(3,(int)Math.round(src.getHeight()*scale));
+   Bitmap small=Bitmap.createScaledBitmap(src,w,h,true);int[] pixels=new int[w*h];try{small.getPixels(pixels,0,w,0,0,w,h);}finally{if(small!=src)small.recycle();}
+   float[] log=new float[pixels.length];gx=new float[pixels.length];gy=new float[pixels.length];valid=new boolean[pixels.length];
+   for(int i=0;i<pixels.length;i++)log[i]=(float)Math.log(.005+luma(pixels[i]));
+   for(int y=1;y<h-1;y++)for(int x=1;x<w-1;x++){int i=y*w+x;double l=luma(pixels[i]);valid[i]=l>.009&&l<.93;gx[i]=log[i+1]-log[i-1];gy[i]=log[i+w]-log[i-w];}
+  }
+ }
+ static final class Match {int x,y;double score=-2;}
+ static Match search(Grid a,Grid b,int cx,int cy,int radius){
+  Match m=new Match();int margin=Math.max(Math.abs(cx),Math.abs(cy))+radius+2;
+  for(int dy=cy-radius;dy<=cy+radius;dy++)for(int dx=cx-radius;dx<=cx+radius;dx++){double cross=0,na=0,nb=0;int n=0;
+   for(int y=margin;y<a.h-margin;y+=2)for(int x=margin;x<a.w-margin;x+=2){int i=y*a.w+x,j=(y+dy)*b.w+x+dx;if(!a.valid[i]||!b.valid[j])continue;double ax=a.gx[i],ay=a.gy[i],bx=b.gx[j],by=b.gy[j];cross+=ax*bx+ay*by;na+=ax*ax+ay*ay;nb+=bx*bx+by*by;n++;}
+   if(n<80||na/n<.0005||nb/n<.0005)continue;double v=cross/Math.sqrt(na*nb)-.0003*(Math.abs(dx)+Math.abs(dy));if(v>m.score){m.score=v;m.x=dx;m.y=dy;}
+  }return m;
+ }
+ static NightStack.Shift alignHdr(Bitmap a,Bitmap b){
+  Grid p=new Grid(a,180),q=new Grid(b,180);int radius=Math.min(9,Math.min(p.w,p.h)/7);Match coarse=search(p,q,0,0,radius);if(coarse.score<.48||Math.abs(coarse.x)==radius||Math.abs(coarse.y)==radius)return null;
+  Grid f=new Grid(a,540),g=new Grid(b,540);int cx=(int)Math.round(coarse.x*f.w/(double)p.w),cy=(int)Math.round(coarse.y*f.h/(double)p.h);Match fine=search(f,g,cx,cy,3);if(fine.score<.45)return null;
+  return new NightStack.Shift((int)Math.round(fine.x*a.getWidth()/(double)f.w),(int)Math.round(fine.y*a.getHeight()/(double)f.h));
+ }
+ static final class HdrResult {final Bitmap image;final int frames;final String detail;HdrResult(Bitmap image,int frames,String detail){this.image=image;this.frames=frames;this.detail=detail;}}
+ static final class Bracket {NightStack.Shift shift;double gain=1;String reason="missing";boolean valid(){return shift!=null;}}
+ static Bracket check(Bitmap a,Bitmap b,double ev,boolean dark){
+  Bracket r=new Bracket();if(b==null||a.getWidth()!=b.getWidth()||a.getHeight()!=b.getHeight()){r.reason="missing or different dimensions";return r;}
+  NightStack.Shift shift=alignHdr(a,b);if(shift==null){r.reason="alignment rejected";return r;}
+  double gb=gain(a,b,Math.pow(2,ev),shift);if(!Double.isFinite(gb)){r.reason="exposure gain unreliable";return r;}
+  if(dark?gb>=.94:gb<=1.06){r.reason=String.format(java.util.Locale.US,"insufficient exposure change (%.2fx)",gb);return r;}
+  if(!stable(a,b,gb,shift)){r.reason=String.format(java.util.Locale.US,"scene disagreement (%.2fx)",gb);return r;}
+  r.shift=shift;r.gain=gb;r.reason=String.format(java.util.Locale.US,"accepted %.2fx shift %d,%d",gb,shift.dx,shift.dy);return r;
+ }
+ static Bitmap merge(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){return mergeDetailed(a,b,c,lowEv,highEv).image;}
+ static HdrResult mergeDetailed(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){
+  int w=a.getWidth(),h=a.getHeight();Bracket dark=check(a,b,lowEv,true),light=check(a,c,highEv,false);
+  NightStack.Shift sb=dark.shift,sc=light.shift;double gb=dark.gain,gc=light.gain;
+  String detail="Dark: "+dark.reason+"; light: "+light.reason;
+  if(sb==null&&sc==null)return new HdrResult(null,1,detail);
+  int usedB=0,usedC=0;
   Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);int[] aa=new int[w],bb=new int[w],cc=new int[w],rr=new int[w];
-  for(int y=0;y<h;y++){a.getPixels(aa,0,w,0,y,w,1);boolean bv=y+sb.dy>=0&&y+sb.dy<h,cv=y+sc.dy>=0&&y+sc.dy<h;if(bv)b.getPixels(bb,0,w,0,y+sb.dy,w,1);if(cv)c.getPixels(cc,0,w,0,y+sc.dy,w,1);
-   for(int x=0;x<w;x++){int p=aa[x],bx=x+sb.dx,cx=x+sc.dx;boolean validB=bv&&bx>=0&&bx<w,validC=cv&&cx>=0&&cx<w;int q=validB?bb[bx]:p,r=validC?cc[cx]:p;double l=luma(p),wa=weight(p),wb=validB?weight(q):0,wc=validC?weight(r):0;
+  for(int y=0;y<h;y++){a.getPixels(aa,0,w,0,y,w,1);boolean bv=sb!=null&&y+sb.dy>=0&&y+sb.dy<h,cv=sc!=null&&y+sc.dy>=0&&y+sc.dy<h;if(bv)b.getPixels(bb,0,w,0,y+sb.dy,w,1);if(cv)c.getPixels(cc,0,w,0,y+sc.dy,w,1);
+   for(int x=0;x<w;x++){int p=aa[x],bx=sb==null?-1:x+sb.dx,cx=sc==null?-1:x+sc.dx;boolean validB=bv&&bx>=0&&bx<w,validC=cv&&cx>=0&&cx<w;int q=validB?bb[bx]:p,r=validC?cc[cx]:p;double l=luma(p),wa=weight(p),wb=validB?weight(q):0,wc=validC?weight(r):0;
     // Prefer reference when local exposures disagree; preserve moving objects.
-    if(l>.02&&l<.85){if(Math.abs(l-luma(q)/gb)>.05+.4*l)wb=0;if(Math.abs(l-luma(r)/gc)>.05+.4*l)wc=0;}
+    if(l>.02&&l<.85){if(Math.abs(l-luma(q)/gb)>.045+.34*l)wb=0;if(Math.abs(l-luma(r)/gc)>.045+.34*l)wc=0;} if(wb>.025)usedB++;if(wc>.025)usedC++;
     double den=wa+wb+wc,red=mix(Color.red(p),Color.red(q),Color.red(r),wa,wb,wc,gb,gc,den),green=mix(Color.green(p),Color.green(q),Color.green(r),wa,wb,wc,gb,gc,den),blue=mix(Color.blue(p),Color.blue(q),Color.blue(r),wa,wb,wc,gb,gc,den);
     double lum=.2126*red+.7152*green+.0722*blue;
     double mapped=lum<.5?lum+.13*Math.sqrt(Math.max(0,lum))*(1-lum)*(1-lum):.5+(lum-.5)/(1+1.15*(lum-.5));double scale=mapped/Math.max(.0001,lum);
     rr[x]=Color.rgb(srgb(red*scale),srgb(green*scale),srgb(blue*scale));
    }out.setPixels(rr,0,w,0,y,w,1);
-  }return out;
+  }int frames=1+(usedB>0?1:0)+(usedC>0?1:0);if(frames==1){out.recycle();return new HdrResult(null,1,detail+"; all pixels rejected");}return new HdrResult(out,frames,detail+"; contributed pixels dark="+usedB+", light="+usedC);
  }
 }

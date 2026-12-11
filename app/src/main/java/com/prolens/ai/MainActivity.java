@@ -171,12 +171,12 @@ public class MainActivity extends ComponentActivity {
   try{active.getCameraControl().setExposureCompensationIndex(base);}catch(Exception ignored){}
   if(!isDestroyed())finishCapture("Original saved • processing HDR");
   if(isDestroyed()){for(java.io.File f:files)f.delete();return;}
-  studioWorker.execute(()->{Bitmap a=null,b=null,c=null,out=null;boolean merged=false;
+  studioWorker.execute(()->{Bitmap a=null,b=null,c=null,out=null;int hdrFrames=1;boolean merged=false;
    try{int budget=photoBudget();a=PhotoStudio.load(getApplicationContext(),original,budget);
-    if(usable){try{b=PhotoStudio.load(getApplicationContext(),Uri.fromFile(files[0]),budget);c=PhotoStudio.load(getApplicationContext(),Uri.fromFile(files[1]),budget);out=SceneProcessor.merge(a,b,c,lowEv,highEv);merged=out!=null;}catch(Exception|OutOfMemoryError ignored){}}
+    if(usable){try{b=PhotoStudio.load(getApplicationContext(),Uri.fromFile(files[0]),budget);c=PhotoStudio.load(getApplicationContext(),Uri.fromFile(files[1]),budget);SceneProcessor.HdrResult result=SceneProcessor.mergeDetailed(a,b,c,lowEv,highEv);out=result.image;hdrFrames=result.frames;merged=out!=null;}catch(Exception|OutOfMemoryError ignored){}}
     if(b!=null){b.recycle();b=null;}if(c!=null){c.recycle();c=null;}
     if(out==null)out=SceneProcessor.adaptive(a,"High contrast");Bitmap corrected=PortraitProcessor.enhance(out,"High contrast");out.recycle();out=corrected;PhotoStudio.save(getApplicationContext(),out,merged?"ProLens_HDR":"ProLens_HDR_ToneMapped");
-    final boolean fused=merged;runOnUiThread(()->{if(!isDestroyed()){String msg=fused?"3-exposure HDR copy saved":"Single-frame HDR tone map • bracket rejected";if(!busy)status.setText(msg);Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}});
+    final boolean fused=merged;final int fusedFrames=hdrFrames;runOnUiThread(()->{if(!isDestroyed()){String msg=fused?fusedFrames+"-exposure HDR copy saved":"Single-frame HDR tone map • bracket rejected";if(!busy)status.setText(msg);Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}});
    }catch(Exception|OutOfMemoryError e){runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,"Original saved; HDR processing failed",Toast.LENGTH_SHORT).show();});}
    finally{if(a!=null)a.recycle();if(b!=null)b.recycle();if(c!=null)c.recycle();if(out!=null)out.recycle();for(java.io.File f:files)f.delete();}
   });
