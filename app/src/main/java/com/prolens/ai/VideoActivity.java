@@ -27,6 +27,12 @@ public class VideoActivity extends ComponentActivity{
   LinearLayout settings=new LinearLayout(this);root.addView(settings);quality=button(settings,"Quality");flip=button(settings,"Flip");light=button(settings,"Light");
   audio=new CheckBox(this);audio.setText("Record microphone audio");audio.setTextColor(Color.WHITE);audio.setChecked(false);root.addView(audio);
   LinearLayout row=new LinearLayout(this);root.addView(row);back=button(row,"Photo");record=button(row,"● Record");pause=button(row,"Pause");pause.setEnabled(false);setContentView(root);
+ if(android.os.Build.VERSION.SDK_INT>=35){
+  androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root,(view,insets)->{
+   androidx.core.graphics.Insets safe=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()|androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+   view.setPadding(safe.left,safe.top,safe.right,safe.bottom);return insets;
+  });androidx.core.view.ViewCompat.requestApplyInsets(root);
+ }
   back.setOnClickListener(v->{if(!locked())finish();});flip.setOnClickListener(v->{if(!locked()&&!binding){front=!front;bind();}});quality.setOnClickListener(v->choose());record.setOnClickListener(v->{if(recording!=null){stopRecording();}else if(!starting&&!stopping&&!binding&&video!=null){if(audio.isChecked()&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},12);else startRecording();}});
   pause.setOnClickListener(v->{if(recording!=null&&!stopping&&!starting){if(paused)recording.resume();else recording.pause();}});light.setOnClickListener(v->{if(camera!=null&&camera.getCameraInfo().hasFlashUnit()){Integer t=camera.getCameraInfo().getTorchState().getValue();camera.getCameraControl().enableTorch(t==null||t!=TorchState.ON);}});
   preview.setOnTouchListener((v,e)->{if(e.getAction()==MotionEvent.ACTION_UP&&camera!=null){v.performClick();MeteringPoint pt=preview.getMeteringPointFactory().createPoint(e.getX(),e.getY());camera.getCameraControl().startFocusAndMetering(new FocusMeteringAction.Builder(pt).setAutoCancelDuration(3,TimeUnit.SECONDS).build());}return true;});
