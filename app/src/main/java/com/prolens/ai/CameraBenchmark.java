@@ -20,6 +20,7 @@ final class CameraBenchmark {
  private final String run=String.valueOf(System.currentTimeMillis());
  private final StringBuilder report=new StringBuilder();
  private volatile boolean canceled=false;private int stage,base,low,high;private double step;private boolean bracket;private long begin,captureEnd;private File[] files;private int count;
+ private final long[] hdrAe=new long[3],hdrSettle=new long[3],hdrJpeg=new long[3];
  CameraBenchmark(Activity a,Camera cam,ImageCapture cap,ExecutorService w,int budget,boolean front,Listener l){activity=a;camera=cam;capture=cap;worker=w;this.budget=budget;this.front=front;listener=l;executor=ContextCompat.getMainExecutor(a);}
  void start(){report.append("PROLENS AI CAMERA BENCHMARK\nBuild ").append(com.prolens.ai.BuildConfig.VERSION_NAME).append("\nRun ").append(run).append(" • ").append(front?"Front":"Rear").append(" camera • target 1×\nSame standard JPEG camera pipeline; flash off.\nMetrics are proxies, not a calibrated quality score.\n\n");
   try{camera.getCameraControl().enableTorch(false);ZoomState z=camera.getCameraInfo().getZoomState().getValue();if(z!=null){var f=camera.getCameraControl().setZoomRatio(Math.max(z.getMinZoomRatio(),Math.min(z.getMaxZoomRatio(),1f)));f.addListener(()->{try{f.get();prepareExposure();}catch(Exception e){failStart("Zoom could not be set");}},executor);}else prepareExposure();}catch(Exception e){failStart("Camera setup failed");}
@@ -28,23 +29,25 @@ final class CameraBenchmark {
  private void failStart(String msg){if(canceled)return;report.append(msg).append("\n");finish();}
  void cancel(){canceled=true;main.removeCallbacksAndMessages(null);try{camera.getCameraControl().setExposureCompensationIndex(base);}catch(Exception ignored){}}
  private void next(){if(canceled)return;if(stage>=MODES.length){finish();return;}
-  begin=SystemClock.elapsedRealtime();count=0;bracket=false;int n=stage==0?1:stage==1?3:stage==2?6:3;
+  begin=SystemClock.elapsedRealtime();count=0;bracket=false;Arrays.fill(hdrAe,-1);Arrays.fill(hdrSettle,-1);Arrays.fill(hdrJpeg,-1);int n=stage==0?1:stage==1?3:stage==2?6:3;
   if(stage==1){try{ExposureState e=camera.getCameraInfo().getExposureState();step=e.getExposureCompensationStep().doubleValue();if(e.isExposureCompensationSupported()&&step>0){int d=Math.max(1,(int)Math.round(1.0/step));low=Math.max(e.getExposureCompensationRange().getLower(),base-d);high=Math.min(e.getExposureCompensationRange().getUpper(),base+d);bracket=low<base&&high>base;}}catch(Exception ignored){}if(!bracket)n=1;}
   files=new File[n];try{for(int i=0;i<n;i++)files[i]=File.createTempFile("bench-",".jpg",activity.getCacheDir());}catch(Exception e){clean(files);report.append(MODES[stage]).append(": temporary storage unavailable\n\n");stage++;main.post(this::next);return;}
   take(0);
  }
  private void take(int index){if(canceled){clean(files);return;}if(index>=files.length){process();return;}
   listener.progress("Benchmark "+(stage+1)+"/4 • "+MODES[stage]+" • frame "+(index+1)+"/"+files.length);
-  if(stage==1&&bracket&&index>0){try{var f=camera.getCameraControl().setExposureCompensationIndex(index==1?low:high);f.addListener(()->{try{f.get();if(canceled){clean(files);return;}main.postDelayed(()->shot(index),150);}catch(Exception e){process();}},executor);}catch(Exception e){process();}}else shot(index);
+  if(stage==1&&bracket&&index>0){try{final long requested=SystemClock.elapsedRealtime();var f=camera.getCameraControl().setExposureCompensationIndex(index==1?low:high);f.addListener(()->{try{f.get();if(canceled){clean(files);return;}final long confirmed=SystemClock.elapsedRealtime();hdrAe[index]=confirmed-requested;main.postDelayed(()->{hdrSettle[index]=SystemClock.elapsedRealtime()-confirmed;shot(index);},150);}catch(Exception e){process();}},executor);}catch(Exception e){process();}}else shot(index);
  }
- private void shot(int index){if(canceled){clean(files);return;}try{capture.takePicture(new ImageCapture.OutputFileOptions.Builder(files[index]).build(),executor,new ImageCapture.OnImageSavedCallback(){public void onImageSaved(ImageCapture.OutputFileResults r){if(canceled){clean(files);return;}count=index+1;take(index+1);}public void onError(ImageCaptureException e){if(canceled){clean(files);return;}process();}});}catch(Exception e){process();}}
+ private void shot(int index){if(canceled){clean(files);return;}final long requested=SystemClock.elapsedRealtime();try{capture.takePicture(new ImageCapture.OutputFileOptions.Builder(files[index]).build(),executor,new ImageCapture.OnImageSavedCallback(){public void onImageSaved(ImageCapture.OutputFileResults r){if(canceled){clean(files);return;}if(stage==1)hdrJpeg[index]=SystemClock.elapsedRealtime()-requested;count=index+1;take(index+1);}public void onError(ImageCaptureException e){if(canceled){clean(files);return;}process();}});}catch(Exception e){process();}}
  private void process(){if(canceled){clean(files);return;}captureEnd=SystemClock.elapsedRealtime();
   if(stage==1&&bracket){try{camera.getCameraControl().setExposureCompensationIndex(base);}catch(Exception ignored){}}
-  final int st=stage,n=count;final File[] batch=files;final long start=begin,end=captureEnd;final double lo=(low-base)*step,hi=(high-base)*step;
+  final int st=stage,n=count;final File[] batch=files;final long start=begin,end=captureEnd;final double lo=(low-base)*step,hi=(high-base)*step;final String timing=st==1?hdrTiming():"";
   listener.progress("Benchmark "+(st+1)+"/4 • processing "+MODES[st]);
-  try{worker.execute(()->{String line;try{line=analyze(st,n,batch,start,end,lo,hi);}catch(Exception|OutOfMemoryError e){line=MODES[st]+": processing failed ("+e.getClass().getSimpleName()+")\n\n";}finally{clean(batch);}final String result=line;main.post(()->{if(canceled)return;report.append(result);stage++;main.postDelayed(this::next,450);});});}catch(Exception e){clean(batch);report.append(MODES[st]).append(": worker unavailable\n");finish();}
+  try{worker.execute(()->{String line;try{line=analyze(st,n,batch,start,end,lo,hi,timing);}catch(Exception|OutOfMemoryError e){line=MODES[st]+": processing failed ("+e.getClass().getSimpleName()+")\n\n";}finally{clean(batch);}final String result=line;main.post(()->{if(canceled)return;report.append(result);stage++;main.postDelayed(this::next,450);});});}catch(Exception e){clean(batch);report.append(MODES[st]).append(": worker unavailable\n");finish();}
  }
- private String analyze(int st,int n,File[] batch,long start,long end,double lo,double hi)throws Exception{
+ private String hdrTiming(){StringBuilder b=new StringBuilder("HDR capture timing (AE / settle / JPEG callback):");String[] names={"base","dark","light"};for(int i=0;i<files.length;i++){b.append("\n  ").append(names[i]).append(": ").append(ms(hdrAe[i])).append(" / ").append(ms(hdrSettle[i])).append(" / ").append(ms(hdrJpeg[i]));}return b.toString();}
+ private static String ms(long value){return value<0?"n/a":String.format(Locale.US,"%.2fs",value/1000.0);}
+ private String analyze(int st,int n,File[] batch,long start,long end,double lo,double hi,String timing)throws Exception{
   if(n==0)return MODES[st]+": capture failed\n\n";
   Bitmap a=null,b=null,c=null,stack=null,out=null;
   int used=1;String method="Camera JPEG",hdrDetail="";boolean haze=false;long processing=SystemClock.elapsedRealtime();
@@ -55,7 +58,7 @@ final class CameraBenchmark {
    if(canceled)return "";
    Bitmap result=out==null?a:out;String prefix="ProLens_Benchmark_"+run+"_"+(st+1)+"_"+MODES[st].replace(' ','_');
    if(st==0)copyOriginal(batch[0],prefix+".jpg");else PhotoStudio.save(activity,result,prefix);
-   String metrics=stats(result);if(st==1)metrics+="\nHDR diagnostic: "+hdrDetail;
+   String metrics=stats(result);if(st==1)metrics+="\nHDR diagnostic: "+hdrDetail+"\n"+timing;
    return String.format(Locale.US,"%d. %s\n%s • %d/%d frames used/captured\nAnalysis: %d × %d\n%s\nCapture %.2fs • processing/save/metrics %.2fs\n\n",st+1,MODES[st],method,used,n,result.getWidth(),result.getHeight(),metrics,(end-start)/1000.0,(SystemClock.elapsedRealtime()-processing)/1000.0);
   }finally{if(a!=null)a.recycle();if(b!=null)b.recycle();if(c!=null)c.recycle();if(stack!=null)stack.recycle();if(out!=null)out.recycle();}
  }
