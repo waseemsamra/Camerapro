@@ -73,6 +73,12 @@ public class MainActivity extends ComponentActivity {
  torchButton.setOnLongClickListener(v->{if(front&&!busy&&!binding){chooseFill();return true;}return false;});
  LinearLayout zoom=controlRow(root);for(int i=0;i<zoomPresets.length;i++){final float ratio=zoomPresets[i];Button chip=button(zoom,(ratio<1?"0.6":String.valueOf((int)ratio))+"×");zoomChips[i]=chip;chip.setOnClickListener(v->zoom(ratio));}updateZoomUi(null);
  LinearLayout controls=controlRow(root);auto=button(controls,"Auto: OFF");shutter=button(controls,"Capture");styleShutter(shutter);flip=button(controls,"Flip");flip.setContentDescription("Switch front or rear camera");setContentView(root);
+ if(android.os.Build.VERSION.SDK_INT>=35){
+  androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root,(view,insets)->{
+   androidx.core.graphics.Insets safe=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()|androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+   view.setPadding(safe.left,safe.top,safe.right,safe.bottom);return insets;
+  });androidx.core.view.ViewCompat.requestApplyInsets(root);
+ }
  auto.setOnClickListener(v->{if(mode!=0||binding||busy||countdown)return;armed=!armed;reset();auto.setText(armed?"Auto: ON":"Auto: OFF");});shutter.setOnClickListener(v->timedShot());flip.setOnClickListener(v->{if(!busy&&!binding&&!countdown&&provider!=null){setFill(false);front=!front;mode=0;bind();}});
  pinch=new ScaleGestureDetector(this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){@Override public boolean onScale(ScaleGestureDetector d){if(camera!=null){ZoomState z=camera.getCameraInfo().getZoomState().getValue();if(z!=null)zoom(z.getZoomRatio()*d.getScaleFactor());}return true;}});
  preview.setOnTouchListener((v,e)->{pinch.onTouchEvent(e);if(e.getAction()==MotionEvent.ACTION_UP&&camera!=null&&!busy&&!pinch.isInProgress()&&!manualFocusOn){v.performClick();MeteringPoint p=preview.getMeteringPointFactory().createPoint(e.getX(),e.getY());camera.getCameraControl().startFocusAndMetering(new FocusMeteringAction.Builder(p).setAutoCancelDuration(3,TimeUnit.SECONDS).build());reset();}return true;});
