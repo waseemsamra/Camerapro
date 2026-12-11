@@ -39,9 +39,10 @@ public class MainActivity extends ComponentActivity {
  private ExtensionsManager extensions; private int mode=0; private boolean binding; private Button modeButton,torchButton; private TextView resolution; private ScaleGestureDetector pinch; private PreviewView preview; private TextView status,metrics; private Button auto,shutter,flip;
  private ProcessCameraProvider provider; private Camera camera; private ImageCapture capture; private ImageAnalysis analysis;
  private final ExecutorService worker=Executors.newSingleThreadExecutor(); private FaceDetector detector;
- private boolean front,armed,busy; private int generation,stable; private long readySince; private volatile long lastAnalysis;
+ private boolean front,armed,busy; private volatile int generation;private int stable; private long readySince; private volatile long lastAnalysis;
  private int dp(int x){return (int)(x*getResources().getDisplayMetrics().density+.5f);}
  private final float[] zoomPresets={.6f,1f,2f,3f,5f,10f};private final Button[] zoomChips=new Button[6];private TextView zoomReadout;private androidx.lifecycle.LiveData<ZoomState> zoomUiSource;
+ private volatile String lensTelemetry="No capture metadata yet";
  private static final int INK=0xff0c0d10, PANEL=0xff17191e, GOLD=0xffe5c68c, MUTED=0xffb4b6bd;
  private android.graphics.drawable.GradientDrawable surface(int fill,int stroke,int radius){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(radius));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
  private android.graphics.drawable.RippleDrawable ripple(int fill,int stroke,int radius){return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x35ffffff),surface(fill,stroke,radius),null);}
@@ -71,7 +72,7 @@ public class MainActivity extends ComponentActivity {
  LinearLayout modes=controlRow(root);modeButton=button(modes,"Mode: Natural");modeButton.setTextColor(GOLD);modeButton.setLayoutParams(new LinearLayout.LayoutParams(0,dp(48),1.65f));modeButton.setOnClickListener(v->chooseMode());button(modes,"Video").setOnClickListener(v->{if(!busy&&!binding&&!countdown){Intent i=new Intent(this,VideoActivity.class);i.putExtra("front",front);startActivity(i);}});Button more=button(modes,"Tools +");more.setContentDescription("Show advanced camera tools");more.setOnClickListener(v->{boolean show=advanced.getVisibility()!=View.VISIBLE;advanced.setVisibility(show?View.VISIBLE:View.GONE);more.setText(show?"Tools −":"Tools +");more.setContentDescription(show?"Hide advanced camera tools":"Show advanced camera tools");});root.addView(advanced,new LinearLayout.LayoutParams(-1,-2));
  LinearLayout exposure=controlRow(advanced);button(exposure,"Samsung").setOnClickListener(v->openNative());button(exposure,"EV −").setOnClickListener(v->adjustEv(-1));button(exposure,"EV +").setOnClickListener(v->adjustEv(1));torchButton=button(exposure,"Light");torchButton.setOnClickListener(v->{if(busy||camera==null)return;if(front){setFill(!fillOn);return;}if(camera.getCameraInfo().hasFlashUnit()){Integer t=camera.getCameraInfo().getTorchState().getValue();camera.getCameraControl().enableTorch(t==null||t!=TorchState.ON);}});
  torchButton.setOnLongClickListener(v->{if(front&&!busy&&!binding){chooseFill();return true;}return false;});
- LinearLayout zoom=controlRow(root);for(int i=0;i<zoomPresets.length;i++){final float ratio=zoomPresets[i];Button chip=button(zoom,(ratio<1?"0.6":String.valueOf((int)ratio))+"×");zoomChips[i]=chip;chip.setOnClickListener(v->zoom(ratio));}updateZoomUi(null);
+ LinearLayout zoom=controlRow(root);for(int i=0;i<zoomPresets.length;i++){final float ratio=zoomPresets[i];Button chip=button(zoom,(ratio<1?"0.6":String.valueOf((int)ratio))+"×");zoomChips[i]=chip;chip.setOnClickListener(v->zoomPreset(ratio));}updateZoomUi(null);
  LinearLayout controls=controlRow(root);auto=button(controls,"Auto: OFF");shutter=button(controls,"Capture");styleShutter(shutter);flip=button(controls,"Flip");flip.setContentDescription("Switch front or rear camera");setContentView(root);
  if(android.os.Build.VERSION.SDK_INT>=35){
   androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root,(view,insets)->{
@@ -105,7 +106,19 @@ public class MainActivity extends ComponentActivity {
  private void bind(){binding=true;manualFocusOn=false;int token=++generation;reset();armed=false;auto.setText("Auto: OFF");auto.setEnabled(false);if(zoomUiSource!=null){zoomUiSource.removeObservers(this);zoomUiSource=null;}updateZoomUi(null);camera=null;capture=null;if(analysis!=null)analysis.clearAnalyzer();analysis=null;provider.unbindAll();try{
  CameraSelector selector=baseSelector();if(!available(mode))mode=0;boundNative=mode>=1&&mode<=4&&nativeMode(mode);if(boundNative)selector=extensions.getExtensionEnabledCameraSelector(selector,extensionMode(mode));detectedScene="Balanced";if(histogram!=null){histogram.setVisibility(histogramOn&&analysisMode()?View.VISIBLE:View.GONE);histogram.update(new int[64],0,0);}
  int rotation=preview.getDisplay()==null?Surface.ROTATION_0:preview.getDisplay().getRotation();
- Preview p=new Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_4_3).setTargetRotation(rotation).build();p.setSurfaceProvider(preview.getSurfaceProvider());
+ lensTelemetry="Waiting for capture metadata";
+ Preview.Builder pb=new Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_4_3).setTargetRotation(rotation);
+ if(!boundNative){try{new androidx.camera.camera2.interop.Camera2Interop.Extender<>(pb).setSessionCaptureCallback(new android.hardware.camera2.CameraCaptureSession.CaptureCallback(){
+  @Override public void onCaptureCompleted(android.hardware.camera2.CameraCaptureSession session,CaptureRequest request,android.hardware.camera2.TotalCaptureResult result){
+   if(token!=generation)return;
+   String physical=result.get(android.hardware.camera2.CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
+   Float focal=result.get(android.hardware.camera2.CaptureResult.LENS_FOCAL_LENGTH);
+   Float reported=android.os.Build.VERSION.SDK_INT>=30?result.get(android.hardware.camera2.CaptureResult.CONTROL_ZOOM_RATIO):null;
+   Integer af=result.get(android.hardware.camera2.CaptureResult.CONTROL_AF_STATE);
+   lensTelemetry="Physical ID: "+(physical==null?"not reported":physical)+"\nFocal length: "+(focal==null?"not reported":focal+" mm")+"\nReported zoom: "+(reported==null?"not reported":reported+"×")+"\nAF state: "+(af==null?"not reported":af);
+  }
+ });}catch(Exception ignored){}}
+ Preview p=pb.build();p.setSurfaceProvider(preview.getSurfaceProvider());
  ImageCapture.Builder cb=new ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setTargetRotation(rotation).setJpegQuality(100);
  if(mode==5)cb.setResolutionSelector(new ResolutionSelector.Builder().setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY).setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE).build());else cb.setTargetAspectRatio(AspectRatio.RATIO_4_3);
  if(mode==6)cb.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW);if(mode==7)cb.setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR);capture=cb.build();
@@ -113,6 +126,17 @@ public class MainActivity extends ComponentActivity {
  modeButton.setText(modeName(mode)+(softwareMode()?" • SW":""));updateLook();if((mode==2&&softwareMode())||mode==8||mode==9||mode==10||mode==12)capture.setFlashMode(ImageCapture.FLASH_MODE_OFF);torchButton.setEnabled(front||camera.getCameraInfo().hasFlashUnit());torchButton.setText(front?(fillOn?"Fill ON":"Fill light"):"Light");ResolutionInfo ri=capture.getResolutionInfo();if(ri!=null){Size sz=ri.getResolution();resolution.setText(String.format(java.util.Locale.US,"Capture: %d × %d • %.1f MP",sz.getWidth(),sz.getHeight(),sz.getWidth()*(double)sz.getHeight()/1000000));}else resolution.setText("Capture size: unavailable");watchZoomUi();
  }catch(Exception e){camera=null;capture=null;watchZoomUi();resolution.setText("Capture size: unavailable");if(mode!=0){mode=0;binding=false;Toast.makeText(this,"Mode could not start; using Natural",Toast.LENGTH_LONG).show();bind();return;}status.setText("Could not start camera");}finally{binding=false;}}
  private void zoom(float ratio){if(camera==null||busy)return;ZoomState z=camera.getCameraInfo().getZoomState().getValue();if(z!=null)camera.getCameraControl().setZoomRatio(Math.max(z.getMinZoomRatio(),Math.min(z.getMaxZoomRatio(),ratio)));reset();}
+ private void zoomPreset(float ratio){
+  zoom(ratio);if(ratio<3f||camera==null||busy||manualFocusOn)return;
+  final Camera active=camera;final int token=generation;
+  handler.postDelayed(()->{if(camera!=active||token!=generation||busy||binding||manualFocusOn||isDestroyed())return;
+   ZoomState z=active.getCameraInfo().getZoomState().getValue();if(z==null||Math.abs(z.getZoomRatio()-ratio)>.08f)return;
+   if(preview.getWidth()<1||preview.getHeight()<1)return;
+   try{MeteringPoint point=preview.getMeteringPointFactory().createPoint(preview.getWidth()/2f,preview.getHeight()/2f);
+    active.getCameraControl().startFocusAndMetering(new FocusMeteringAction.Builder(point,FocusMeteringAction.FLAG_AF).setAutoCancelDuration(3,TimeUnit.SECONDS).build());
+   }catch(Exception ignored){}
+  },450);
+ }
  private void reset(){stable=0;readySince=0;}
  @androidx.annotation.OptIn(markerClass=androidx.camera.core.ExperimentalGetImage.class)
  private void analyze(ImageProxy f,int token){long now=SystemClock.elapsedRealtime();if(now-lastAnalysis<300){f.close();return;}lastAnalysis=now;
@@ -246,7 +270,7 @@ public class MainActivity extends ComponentActivity {
  }
  private void proMenu(){if(camera==null||busy||binding)return;String[] options={"Camera capabilities","White balance","Manual ISO + shutter","Reset automatic exposure / white balance / focus","Flash mode","Manual focus","Live exposure histogram","Selfie fill intensity"};new android.app.AlertDialog.Builder(this).setTitle("Pro controls").setItems(options,(d,i)->{if(camera==null)return;switch(i){case 0:capabilities();break;case 1:chooseWb();break;case 2:manualExposure();break;case 3:resetPro();break;case 4:chooseFlash();break;case 5:chooseFocus();break;case 6:toggleHistogram();break;case 7:if(front)chooseFill();else Toast.makeText(this,"Switch to front camera for screen fill",Toast.LENGTH_SHORT).show();break;}}).show();}
  private void capabilities(){try{Camera2CameraInfo ci=Camera2CameraInfo.from(camera.getCameraInfo());int[] caps=ci.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);boolean raw=false,manual=false;if(caps!=null)for(int c:caps){raw|=c==CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW;manual|=c==CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR;}
- ZoomState z=camera.getCameraInfo().getZoomState().getValue();String report="Reported JPEG resolutions: "+jpegSizes(ci)+"\nActive camera ID: "+ci.getCameraId()+"\nZoom range: "+(z==null?"unknown":z.getMinZoomRatio()+"–"+z.getMaxZoomRatio())+"\nRAW capability: "+raw+" (see RAW DNG mode)\nManual sensor: "+manual+"\n"+resolution.getText()+"\nNight: "+available(1)+" | Native HDR: "+nativeMode(2)+" | Portrait: "+available(3)+"\nRAW mode: "+available(6)+" | Ultra HDR JPEG: "+available(7)+"\nUse Samsung Camera for unavailable proprietary modes.";
+ ZoomState z=camera.getCameraInfo().getZoomState().getValue();String report="Reported JPEG resolutions: "+jpegSizes(ci)+"\nLogical camera ID: "+ci.getCameraId()+"\n"+lensTelemetry+"\nRequested zoom: "+(z==null?"unknown":z.getZoomRatio()+"×")+"\nZoom range: "+(z==null?"unknown":z.getMinZoomRatio()+"–"+z.getMaxZoomRatio())+"\nRAW capability: "+raw+" (see RAW DNG mode)\nManual sensor: "+manual+"\n"+resolution.getText()+"\nNight: "+available(1)+" | Native HDR: "+nativeMode(2)+" | Portrait: "+available(3)+"\nRAW mode: "+available(6)+" | Ultra HDR JPEG: "+available(7)+"\nUse Samsung Camera for unavailable proprietary modes.";
  new android.app.AlertDialog.Builder(this).setTitle("Device capability report").setMessage(report).setPositiveButton("OK",null).show();}catch(Exception e){Toast.makeText(this,"Capability report unavailable",Toast.LENGTH_SHORT).show();}}
  private String jpegSizes(Camera2CameraInfo ci){try{android.hardware.camera2.params.StreamConfigurationMap map=ci.getCameraCharacteristic(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);java.util.TreeSet<String> sizes=new java.util.TreeSet<>();if(map!=null){for(Size[] list:new Size[][]{map.getOutputSizes(android.graphics.ImageFormat.JPEG),map.getHighResolutionOutputSizes(android.graphics.ImageFormat.JPEG)})if(list!=null)for(Size z:list)if((long)z.getWidth()*z.getHeight()>=8000000)sizes.add(String.format(java.util.Locale.US,"%.1f MP",z.getWidth()*(double)z.getHeight()/1000000));}return sizes.isEmpty()?"not reported":android.text.TextUtils.join(", ",sizes);}catch(Exception e){return "not reported";}}
  private boolean standardMode(){if(mode==0||mode>=5)return true;Toast.makeText(this,"Use Natural or High detail for manual controls",Toast.LENGTH_SHORT).show();return false;}

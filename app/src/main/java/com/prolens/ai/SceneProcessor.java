@@ -13,6 +13,8 @@ final class SceneProcessor {
   int w=a.getWidth(),h=a.getHeight();Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);int[] row=new int[w];
   for(int y=0;y<h;y++){a.getPixels(row,0,w,0,y,w,1);for(int x=0;x<w;x++){
    int c=row[x];double l=PhotoStudio.lum(c)/255.0, target=l+.16*Math.sqrt(l)*(1-l)*(1-l)-.06*l*l*(1-l),g=target/Math.max(.001,l);
+   int peak=Math.max(Color.red(c),Math.max(Color.green(c),Color.blue(c)));
+   if(peak>0&&g>1)g=Math.min(g,255.0/peak);
    row[x]=Color.rgb(PhotoStudio.clamp(Color.red(c)*g),PhotoStudio.clamp(Color.green(c)*g),PhotoStudio.clamp(Color.blue(c)*g));
   }out.setPixels(row,0,w,0,y,w,1);}return out;
  }
@@ -69,8 +71,20 @@ final class SceneProcessor {
   }return m;
  }
  static NightStack.Shift alignHdr(Bitmap a,Bitmap b){
-  Grid p=new Grid(a,180),q=new Grid(b,180);int radius=Math.min(12,Math.min(p.w,p.h)/7);Match coarse=search(p,q,0,0,radius);if(coarse.score<.43||Math.abs(coarse.x)==radius||Math.abs(coarse.y)==radius)return null;
-  return refine(a,b,coarse.x*a.getWidth()/(double)p.w,coarse.y*a.getHeight()/(double)p.h,.45);
+  Grid p=new Grid(a,180),q=new Grid(b,180);int radius=Math.min(12,Math.min(p.w,p.h)/7);Match coarse=search(p,q,0,0,radius);
+  if(coarse.score>=.43&&Math.abs(coarse.x)<radius&&Math.abs(coarse.y)<radius){
+   NightStack.Shift first=refine(a,b,coarse.x*a.getWidth()/(double)p.w,coarse.y*a.getHeight()/(double)p.h,.45);if(first!=null)return first;
+  }
+  // Alternate scale for weak or clipped gradients. Require reciprocal agreement
+  // before allowing the existing exposure and scene-consistency checks to run.
+  Grid p2=new Grid(a,256),q2=new Grid(b,256);int r2=Math.min(18,Math.min(p2.w,p2.h)/7);
+  Match f=search(p2,q2,0,0,r2),rev=search(q2,p2,0,0,r2);
+  if(f.score<.38||rev.score<.38||Math.abs(f.x)==r2||Math.abs(f.y)==r2||Math.abs(rev.x)==r2||Math.abs(rev.y)==r2||Math.abs(f.x+rev.x)>1||Math.abs(f.y+rev.y)>1)return null;
+  NightStack.Shift forward=refine(a,b,f.x*a.getWidth()/(double)p2.w,f.y*a.getHeight()/(double)p2.h,.40);
+  NightStack.Shift backward=refine(b,a,rev.x*b.getWidth()/(double)q2.w,rev.y*b.getHeight()/(double)q2.h,.40);
+  int tolerance=Math.max(2,(int)Math.ceil(Math.max(a.getWidth(),a.getHeight())/540.0));
+  if(forward==null||backward==null||Math.abs(forward.dx+backward.dx)>tolerance||Math.abs(forward.dy+backward.dy)>tolerance)return null;
+  return forward;
  }
  // Fine registration in two stages. A weak fine match is rejected rather than blurring the stack.
  static NightStack.Shift refine(Bitmap a,Bitmap b,double dx,double dy,double minimum){
