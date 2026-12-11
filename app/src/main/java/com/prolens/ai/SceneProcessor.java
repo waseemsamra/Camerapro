@@ -161,6 +161,12 @@ final class SceneProcessor {
    for(int y=1;y<h-1;y++)for(int x=1;x<w-1;x++){int i=y*w+x;double l=linear[i];valid[i]=l>.009&&l<.93&&linear[i-1]<.96&&linear[i+1]<.96&&linear[i-w]<.96&&linear[i+w]<.96;gx[i]=log[i+1]-log[i-1];gy[i]=log[i+w]-log[i-w];}
   }
  }
+ // Cache only within one registration/merge operation, never across captures.
+ static final class GridPyramid {
+  final Bitmap source; Grid g180,g256,g540,g1080;
+  GridPyramid(Bitmap source){this.source=source;}
+  Grid at(int max){switch(max){case 180:if(g180==null)g180=new Grid(source,max);return g180;case 256:if(g256==null)g256=new Grid(source,max);return g256;case 540:if(g540==null)g540=new Grid(source,max);return g540;case 1080:if(g1080==null)g1080=new Grid(source,max);return g1080;default:throw new IllegalArgumentException("Unsupported grid size");}}
+ }
  static final class Match {int x,y;double score=-2;}
  static Match search(Grid a,Grid b,int cx,int cy,int radius){
   Match m=new Match();int stride=Math.max(a.w,a.h)>800?3:2;
@@ -172,34 +178,39 @@ final class SceneProcessor {
    if(n<80||na/n<.0005||nb/n<.0005)continue;double v=cross/Math.sqrt(na*nb)-.0003*(Math.abs(dx)+Math.abs(dy));if(v>m.score){m.score=v;m.x=dx;m.y=dy;}
   }return m;
  }
- static NightStack.Shift alignHdr(Bitmap a,Bitmap b){
-  Grid p=new Grid(a,180),q=new Grid(b,180);int radius=Math.min(12,Math.min(p.w,p.h)/7);Match coarse=search(p,q,0,0,radius);
+ static NightStack.Shift alignHdr(Bitmap a,Bitmap b){return alignHdr(new GridPyramid(a),new GridPyramid(b));}
+ static NightStack.Shift alignHdr(GridPyramid ap,GridPyramid bp){
+  Bitmap a=ap.source,b=bp.source;
+  Grid p=ap.at(180),q=bp.at(180);int radius=Math.min(12,Math.min(p.w,p.h)/7);Match coarse=search(p,q,0,0,radius);
   if(coarse.score>=.43&&Math.abs(coarse.x)<radius&&Math.abs(coarse.y)<radius){
-   NightStack.Shift first=refine(a,b,coarse.x*a.getWidth()/(double)p.w,coarse.y*a.getHeight()/(double)p.h,.45);if(first!=null)return first;
+   NightStack.Shift first=refine(ap,bp,coarse.x*a.getWidth()/(double)p.w,coarse.y*a.getHeight()/(double)p.h,.45);if(first!=null)return first;
   }
   // Alternate scale for weak or clipped gradients. Require reciprocal agreement
   // before allowing the existing exposure and scene-consistency checks to run.
-  Grid p2=new Grid(a,256),q2=new Grid(b,256);int r2=Math.min(18,Math.min(p2.w,p2.h)/7);
+  Grid p2=ap.at(256),q2=bp.at(256);int r2=Math.min(18,Math.min(p2.w,p2.h)/7);
   Match f=search(p2,q2,0,0,r2),rev=search(q2,p2,0,0,r2);
   if(f.score<.38||rev.score<.38||Math.abs(f.x)==r2||Math.abs(f.y)==r2||Math.abs(rev.x)==r2||Math.abs(rev.y)==r2||Math.abs(f.x+rev.x)>1||Math.abs(f.y+rev.y)>1)return null;
-  NightStack.Shift forward=refine(a,b,f.x*a.getWidth()/(double)p2.w,f.y*a.getHeight()/(double)p2.h,.40);
-  NightStack.Shift backward=refine(b,a,rev.x*b.getWidth()/(double)q2.w,rev.y*b.getHeight()/(double)q2.h,.40);
+  NightStack.Shift forward=refine(ap,bp,f.x*a.getWidth()/(double)p2.w,f.y*a.getHeight()/(double)p2.h,.40);
+  NightStack.Shift backward=refine(bp,ap,rev.x*b.getWidth()/(double)q2.w,rev.y*b.getHeight()/(double)q2.h,.40);
   int tolerance=Math.max(2,(int)Math.ceil(Math.max(a.getWidth(),a.getHeight())/540.0));
   if(forward==null||backward==null||Math.abs(forward.dx+backward.dx)>tolerance||Math.abs(forward.dy+backward.dy)>tolerance)return null;
   return forward;
  }
  // Fine registration in two stages. A weak fine match is rejected rather than blurring the stack.
- static NightStack.Shift refine(Bitmap a,Bitmap b,double dx,double dy,double minimum){
-  Grid f=new Grid(a,540),g=new Grid(b,540);int cx=(int)Math.round(dx*f.w/a.getWidth()),cy=(int)Math.round(dy*f.h/a.getHeight());Match fine=search(f,g,cx,cy,5);if(fine.score<minimum)return null;
-  Grid u=new Grid(a,1080),v=new Grid(b,1080);int ux=(int)Math.round(fine.x*u.w/(double)f.w),uy=(int)Math.round(fine.y*u.h/(double)f.h);Match ultra=search(u,v,ux,uy,2);
+ static NightStack.Shift refine(Bitmap a,Bitmap b,double dx,double dy,double minimum){return refine(new GridPyramid(a),new GridPyramid(b),dx,dy,minimum);}
+ static NightStack.Shift refine(GridPyramid ap,GridPyramid bp,double dx,double dy,double minimum){
+  Bitmap a=ap.source,b=bp.source;
+  Grid f=ap.at(540),g=bp.at(540);int cx=(int)Math.round(dx*f.w/a.getWidth()),cy=(int)Math.round(dy*f.h/a.getHeight());Match fine=search(f,g,cx,cy,5);if(fine.score<minimum)return null;
+  Grid u=ap.at(1080),v=bp.at(1080);int ux=(int)Math.round(fine.x*u.w/(double)f.w),uy=(int)Math.round(fine.y*u.h/(double)f.h);Match ultra=search(u,v,ux,uy,2);
   if(ultra.score>=minimum)return new NightStack.Shift((int)Math.round(ultra.x*a.getWidth()/(double)u.w),(int)Math.round(ultra.y*a.getHeight()/(double)u.h));
   return new NightStack.Shift((int)Math.round(fine.x*a.getWidth()/(double)f.w),(int)Math.round(fine.y*a.getHeight()/(double)f.h));
  }
  static final class HdrResult {final Bitmap image;final int frames;final String detail;HdrResult(Bitmap image,int frames,String detail){this.image=image;this.frames=frames;this.detail=detail;}}
  static final class Bracket {NightStack.Shift shift;double gain=1;boolean partial;DarkCurve curve;RegionalDark regional;String reason="missing";boolean valid(){return shift!=null;}}
- static Bracket check(Bitmap a,Bitmap b,double ev,boolean dark){
+ static Bracket check(GridPyramid ap,Bitmap b,double ev,boolean dark){
+  Bitmap a=ap.source;
   Bracket r=new Bracket();if(b==null||a.getWidth()!=b.getWidth()||a.getHeight()!=b.getHeight()){r.reason="missing or different dimensions";return r;}
-  NightStack.Shift shift=alignHdr(a,b);if(shift==null){r.reason="alignment rejected";return r;}
+  NightStack.Shift shift=alignHdr(ap,new GridPyramid(b));if(shift==null){r.reason="alignment rejected";return r;}
   double gb=gain(a,b,Math.pow(2,ev),shift);if(!Double.isFinite(gb)){r.reason="exposure gain unreliable";return r;}
   if(dark?gb>=.94:gb<=1.06){r.reason=String.format(java.util.Locale.US,"insufficient exposure change (%.2fx)",gb);return r;}
   boolean standard=stable(a,b,gb,shift);
@@ -222,7 +233,9 @@ final class SceneProcessor {
  }
  static Bitmap merge(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){return mergeDetailed(a,b,c,lowEv,highEv).image;}
  static HdrResult mergeDetailed(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){
-  int w=a.getWidth(),h=a.getHeight();Bracket dark=check(a,b,lowEv,true),light=check(a,c,highEv,false);
+  int w=a.getWidth(),h=a.getHeight();GridPyramid reference=new GridPyramid(a);Bracket dark=check(reference,b,lowEv,true),light=check(reference,c,highEv,false);
+  // Release the cached registration grids before allocating the fused bitmap.
+  reference=null;
   NightStack.Shift sb=dark.shift,sc=light.shift;double gb=dark.gain,gc=light.gain;
   String detail="Dark: "+dark.reason+"; light: "+light.reason;
   if(sb==null&&sc==null)return new HdrResult(null,1,detail);

@@ -50,7 +50,11 @@ final class PortraitProcessor {
   double[] lp=new double[w],lc=new double[w],ln=new double[w];lumaRow(prev,lp);lumaRow(cur,lc);lumaRow(next,ln);
   boolean mixed="Mixed light".equals(scene);boolean night="Low light".equals(scene)||mixed;boolean hdr="High contrast".equals(scene);
   double extra=night?extraNightLift(src)*(mixed?.55:1):0;
+  // Cache the vertical ellipse coordinate once per scanline. Skip regions
+  // outside their support; their smooth mask is exactly zero.
+  Region[] faceArray=faces.toArray(new Region[0]);double[] faceY2=new double[faceArray.length];
   for(int y=0;y<h;y++){
+   for(int i=0;i<faceArray.length;i++){Region f=faceArray[i];double yy=(y-f.cy)/f.ry;faceY2[i]=yy*yy;}
    for(int x=0;x<w;x++){
     int c=cur[x];double r=Color.red(c),g=Color.green(c),b=Color.blue(c),l=lc[x];
     double lr=l,cr=r-l,cb=b-l,weight=1;
@@ -67,7 +71,7 @@ final class PortraitProcessor {
     double redChroma=(r-l)*(1-chrom)+cr/weight*chrom,blueChroma=(b-l)*(1-chrom)+cb/weight*chrom;
     r=clean+redChroma;b=clean+blueChroma;g=clean-(.2126*redChroma+.0722*blueChroma)/.7152;
     double mask=0,fix=0,lift=0;
-    for(Region f:faces){double xx=(x-f.cx)/f.rx,yy=(y-f.cy)/f.ry,q=xx*xx+yy*yy;double m=clamp((1-q)/.48,0,1);m=m*m*(3-2*m);if(m>mask){mask=m;fix=f.green;lift=f.lift*m;}}
+    for(int i=0;i<faceArray.length;i++){if(faceY2[i]>=1)continue;Region f=faceArray[i];double xx=(x-f.cx)/f.rx,q=xx*xx+faceY2[i];if(q>=1)continue;double m=clamp((1-q)/.48,0,1);m=m*m*(3-2*m);if(m>mask){mask=m;fix=f.green;lift=f.lift*m;}}
     // Local correction only: preserve green scenery and individual skin tones.
     double visible=clamp((l-12)/45,0,1)*clamp((245-l)/65,0,1);
     // Remove only extreme chroma excursions on a detected face; no fixed skin tone target.
