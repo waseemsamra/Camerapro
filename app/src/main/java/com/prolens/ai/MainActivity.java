@@ -76,8 +76,8 @@ public class MainActivity extends ComponentActivity {
  ImageCapture.Builder cb=new ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY).setTargetRotation(rotation).setJpegQuality(100);
  if(mode==5)cb.setResolutionSelector(new ResolutionSelector.Builder().setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY).setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE).build());else cb.setTargetAspectRatio(AspectRatio.RATIO_4_3);
  if(mode==6)cb.setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW);if(mode==7)cb.setOutputFormat(ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR);capture=cb.build();
- if(mode==0||(mode==4&&softwareMode())){analysis=new ImageAnalysis.Builder().setTargetResolution(new Size(640,480)).setTargetRotation(rotation).setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build();analysis.setAnalyzer(worker,f->analyze(f,token));camera=provider.bindToLifecycle(this,selector,p,capture,analysis);auto.setEnabled(mode==0);status.setText(mode==4?"Auto scene • analyzing":"Frame one face");}else{camera=provider.bindToLifecycle(this,selector,p,capture);status.setText(mode==1?"Hold steady for Night capture":mode==2&&softwareMode()?"HDR • hold steady for 3 exposures":mode==8?"Night portrait • tap face to focus":"Tap to focus, then capture");metrics.setText(softwareMode()?"Software processing • original preserved":"Device processing • manual shutter");}
- modeButton.setText(modeName(mode)+(softwareMode()?" • SW":""));if(mode==2&&softwareMode())capture.setFlashMode(ImageCapture.FLASH_MODE_OFF);torchButton.setEnabled(camera.getCameraInfo().hasFlashUnit());ResolutionInfo ri=capture.getResolutionInfo();if(ri!=null){Size sz=ri.getResolution();resolution.setText(String.format(java.util.Locale.US,"Capture: %d × %d • %.1f MP",sz.getWidth(),sz.getHeight(),sz.getWidth()*(double)sz.getHeight()/1000000));}else resolution.setText("Capture size: unavailable");
+ if(mode==0||(mode==4&&softwareMode())){analysis=new ImageAnalysis.Builder().setTargetResolution(new Size(640,480)).setTargetRotation(rotation).setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build();analysis.setAnalyzer(worker,f->analyze(f,token));camera=provider.bindToLifecycle(this,selector,p,capture,analysis);auto.setEnabled(mode==0);status.setText(mode==4?"Auto scene • analyzing":"Frame one face");}else{camera=provider.bindToLifecycle(this,selector,p,capture);status.setText(mode==1?"Hold steady for Night capture":mode==2&&softwareMode()?"HDR • hold steady for 3 exposures":mode==8?"Night portrait • hold steady for 3 frames":"Tap to focus, then capture");metrics.setText(softwareMode()?"Software processing • original preserved":"Device processing • manual shutter");}
+ modeButton.setText(modeName(mode)+(softwareMode()?" • SW":""));if((mode==2&&softwareMode())||mode==8)capture.setFlashMode(ImageCapture.FLASH_MODE_OFF);torchButton.setEnabled(camera.getCameraInfo().hasFlashUnit());ResolutionInfo ri=capture.getResolutionInfo();if(ri!=null){Size sz=ri.getResolution();resolution.setText(String.format(java.util.Locale.US,"Capture: %d × %d • %.1f MP",sz.getWidth(),sz.getHeight(),sz.getWidth()*(double)sz.getHeight()/1000000));}else resolution.setText("Capture size: unavailable");
  }catch(Exception e){camera=null;capture=null;resolution.setText("Capture size: unavailable");if(mode!=0){mode=0;binding=false;Toast.makeText(this,"Mode could not start; using Natural",Toast.LENGTH_LONG).show();bind();return;}status.setText("Could not start camera");}finally{binding=false;}}
  private void zoom(float ratio){if(camera==null||busy)return;ZoomState z=camera.getCameraInfo().getZoomState().getValue();if(z!=null)camera.getCameraControl().setZoomRatio(Math.max(z.getMinZoomRatio(),Math.min(z.getMaxZoomRatio(),ratio)));reset();}
  private void reset(){stable=0;readySince=0;}
@@ -95,7 +95,38 @@ public class MainActivity extends ComponentActivity {
  }catch(Exception e){f.close();runOnUiThread(()->{if(token==generation&&!isDestroyed()){reset();status.setText("Analysis unavailable");}});}}
  private void shoot(){if(capture==null||busy||binding||countdown)return;busy=true;armed=false;reset();auto.setText("Auto: OFF");shutter.setEnabled(false);flip.setEnabled(false);modeButton.setEnabled(false);status.setText("Capturing");
  ContentValues v=new ContentValues();final boolean raw=mode==6;final boolean swHdr=mode==2&&softwareMode(),swAuto=mode==4&&softwareMode(),nightPortrait=mode==8;final String sceneAtCapture=nightPortrait?"Low light":detectedScene;v.put(MediaStore.Images.Media.DISPLAY_NAME,"ProLens_"+System.currentTimeMillis()+(raw?".dng":".jpg"));v.put(MediaStore.Images.Media.MIME_TYPE,raw?"image/x-adobe-dng":"image/jpeg");v.put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/ProLensAI");
- ImageCapture.OutputFileOptions out=new ImageCapture.OutputFileOptions.Builder(getContentResolver(),MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v).build();capture.takePicture(out,ContextCompat.getMainExecutor(this),new ImageCapture.OnImageSavedCallback(){public void onImageSaved(ImageCapture.OutputFileResults r){if(!raw)lastPhoto=r.getSavedUri();if(swHdr&&lastPhoto!=null){startHdr(lastPhoto);return;}if((swAuto||nightPortrait)&&lastPhoto!=null)processScene(lastPhoto,sceneAtCapture);finishCapture(raw?"RAW DNG saved":"Saved to Gallery");Toast.makeText(MainActivity.this,"Original photo saved",Toast.LENGTH_SHORT).show();if(!raw&&!swAuto&&!nightPortrait&&mode!=7&&autoEnhance&&lastPhoto!=null)enhanceCopy(lastPhoto);if(!raw&&autoStudio&&lastPhoto!=null&&!isFinishing()&&!isDestroyed()&&getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))openStudio(lastPhoto);}public void onError(ImageCaptureException e){finishCapture("Capture failed");}});}
+ ImageCapture.OutputFileOptions out=new ImageCapture.OutputFileOptions.Builder(getContentResolver(),MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v).build();capture.takePicture(out,ContextCompat.getMainExecutor(this),new ImageCapture.OnImageSavedCallback(){public void onImageSaved(ImageCapture.OutputFileResults r){if(!raw)lastPhoto=r.getSavedUri();if(swHdr&&lastPhoto!=null){startHdr(lastPhoto);return;}if(nightPortrait&&lastPhoto!=null){startNight(lastPhoto);return;}if(swAuto&&lastPhoto!=null)processScene(lastPhoto,sceneAtCapture);finishCapture(raw?"RAW DNG saved":"Saved to Gallery");Toast.makeText(MainActivity.this,"Original photo saved",Toast.LENGTH_SHORT).show();if(!raw&&!swAuto&&!nightPortrait&&mode!=7&&autoEnhance&&lastPhoto!=null)enhanceCopy(lastPhoto);if(!raw&&autoStudio&&lastPhoto!=null&&!isFinishing()&&!isDestroyed()&&getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))openStudio(lastPhoto);}public void onError(ImageCaptureException e){finishCapture("Capture failed");}});}
+ private void startNight(Uri original){
+  final java.io.File[] files=new java.io.File[2];
+  try{for(int i=0;i<files.length;i++)files[i]=java.io.File.createTempFile("night-"+i+"-",".jpg",getCacheDir());}
+  catch(Exception e){for(java.io.File f:files)if(f!=null)f.delete();finishCapture("Original saved");processScene(original,"Low light");return;}
+  status.setText("Night • hold steady");captureNightFrame(capture,original,files,0);
+ }
+ private void captureNightFrame(ImageCapture active,Uri original,java.io.File[] files,int index){
+  if(isDestroyed()||capture!=active){for(java.io.File f:files)f.delete();return;}
+  if(index>=files.length){finishNight(original,files,index);return;}
+  status.setText("Night • frame "+(index+2)+" of 3");
+  try{active.takePicture(new ImageCapture.OutputFileOptions.Builder(files[index]).build(),ContextCompat.getMainExecutor(this),new ImageCapture.OnImageSavedCallback(){
+    public void onImageSaved(ImageCapture.OutputFileResults r){captureNightFrame(active,original,files,index+1);}
+    public void onError(ImageCaptureException e){finishNight(original,files,index);}
+   });}catch(Exception e){finishNight(original,files,index);}
+ }
+ private void finishNight(Uri original,java.io.File[] files,int count){
+  if(isDestroyed()){for(java.io.File f:files)f.delete();return;}
+  finishCapture("Original saved • processing night");
+  studioWorker.execute(()->{Bitmap a=null,b=null,c=null,stack=null,out=null;
+   try{int budget=photoBudget();a=PhotoStudio.load(getApplicationContext(),original,budget);
+    try{if(count>0)b=PhotoStudio.load(getApplicationContext(),Uri.fromFile(files[0]),budget);if(count>1)c=PhotoStudio.load(getApplicationContext(),Uri.fromFile(files[1]),budget);}catch(Exception|OutOfMemoryError ignored){}
+    NightStack.Result r=NightStack.combine(a,b,c);stack=r.image;
+    if(b!=null){b.recycle();b=null;}if(c!=null){c.recycle();c=null;}
+    out=PortraitProcessor.enhance(stack==null?a:stack,"Low light");
+    PhotoStudio.save(getApplicationContext(),out,r.frames>1?"ProLens_NightStack_"+r.frames+"F":"ProLens_NightSingle");
+    final String msg=r.frames>1?r.frames+" aligned night frames combined":"Single-frame night copy • motion or capture limit";
+    runOnUiThread(()->{if(!isDestroyed()){if(!busy)status.setText(msg);Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}});
+   }catch(Exception|OutOfMemoryError e){runOnUiThread(()->{if(!isDestroyed()){if(!busy)status.setText("Original saved • night processing failed");Toast.makeText(this,"Original saved; night processing failed",Toast.LENGTH_LONG).show();}});}
+   finally{if(a!=null)a.recycle();if(b!=null)b.recycle();if(c!=null)c.recycle();if(stack!=null)stack.recycle();if(out!=null)out.recycle();for(java.io.File f:files)f.delete();}
+  });
+ }
  private void processScene(Uri uri,String scene){
   studioWorker.execute(()->{Bitmap src=null,out=null;try{int budget=photoBudget();src=PhotoStudio.load(getApplicationContext(),uri,budget);
     out=PortraitProcessor.enhance(src,scene);PhotoStudio.save(getApplicationContext(),out,"ProLens_"+("Low light".equals(scene)?"NightPortrait":"Scene"));
@@ -135,7 +166,7 @@ public class MainActivity extends ComponentActivity {
     if(usable){try{b=PhotoStudio.load(getApplicationContext(),Uri.fromFile(files[0]),budget);c=PhotoStudio.load(getApplicationContext(),Uri.fromFile(files[1]),budget);out=SceneProcessor.merge(a,b,c,lowEv,highEv);merged=out!=null;}catch(Exception|OutOfMemoryError ignored){}}
     if(b!=null){b.recycle();b=null;}if(c!=null){c.recycle();c=null;}
     if(out==null)out=SceneProcessor.adaptive(a,"High contrast");Bitmap corrected=PortraitProcessor.enhance(out,"High contrast");out.recycle();out=corrected;PhotoStudio.save(getApplicationContext(),out,merged?"ProLens_HDR":"ProLens_HDR_ToneMapped");
-    final boolean fused=merged;runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,fused?"3-exposure HDR copy saved":"Tone mapped copy saved (bracket unavailable or motion)",Toast.LENGTH_LONG).show();});
+    final boolean fused=merged;runOnUiThread(()->{if(!isDestroyed()){String msg=fused?"3-exposure HDR copy saved":"Single-frame HDR tone map • bracket rejected";if(!busy)status.setText(msg);Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}});
    }catch(Exception|OutOfMemoryError e){runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,"Original saved; HDR processing failed",Toast.LENGTH_SHORT).show();});}
    finally{if(a!=null)a.recycle();if(b!=null)b.recycle();if(c!=null)c.recycle();if(out!=null)out.recycle();for(java.io.File f:files)f.delete();}
   });
@@ -196,7 +227,7 @@ public class MainActivity extends ComponentActivity {
  }catch(Exception e){Toast.makeText(this,"Manual focus unavailable",Toast.LENGTH_SHORT).show();}
  }
  private void resetPro(){if(camera==null||!standardMode())return;try{Camera2CameraControl.from(camera.getCameraControl()).clearCaptureRequestOptions();manualFocusOn=false;reset();Toast.makeText(this,"Automatic camera controls restored",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,"Reset unavailable",Toast.LENGTH_SHORT).show();}}
- private void chooseFlash(){if(mode==2&&softwareMode()){Toast.makeText(this,"Flash off for HDR bracketing",Toast.LENGTH_SHORT).show();return;}if(capture==null||camera==null||!camera.getCameraInfo().hasFlashUnit()){Toast.makeText(this,"Flash unavailable",Toast.LENGTH_SHORT).show();return;}String[] opts={"Off","Auto","On"};int[] v={ImageCapture.FLASH_MODE_OFF,ImageCapture.FLASH_MODE_AUTO,ImageCapture.FLASH_MODE_ON};new android.app.AlertDialog.Builder(this).setTitle("Flash").setItems(opts,(d,i)->{try{capture.setFlashMode(v[i]);}catch(Exception e){Toast.makeText(this,"Flash mode rejected",Toast.LENGTH_SHORT).show();}}).show();}
+ private void chooseFlash(){if((mode==2&&softwareMode())||mode==8){Toast.makeText(this,"Flash off for multi-frame capture",Toast.LENGTH_SHORT).show();return;}if(capture==null||camera==null||!camera.getCameraInfo().hasFlashUnit()){Toast.makeText(this,"Flash unavailable",Toast.LENGTH_SHORT).show();return;}String[] opts={"Off","Auto","On"};int[] v={ImageCapture.FLASH_MODE_OFF,ImageCapture.FLASH_MODE_AUTO,ImageCapture.FLASH_MODE_ON};new android.app.AlertDialog.Builder(this).setTitle("Flash").setItems(opts,(d,i)->{try{capture.setFlashMode(v[i]);}catch(Exception e){Toast.makeText(this,"Flash mode rejected",Toast.LENGTH_SHORT).show();}}).show();}
  private void finishCapture(String s){busy=false;shutter.setEnabled(true);flip.setEnabled(true);modeButton.setEnabled(true);status.setText(s);}
  @Override protected void onStop(){super.onStop();handler.removeCallbacksAndMessages(null);countdown=false;armed=false;reset();if(auto!=null)auto.setText("Auto: OFF");}
  @Override protected void onDestroy(){generation++;if(analysis!=null)analysis.clearAnalyzer();if(provider!=null)provider.unbindAll();detector.close();worker.shutdown();studioWorker.shutdown();handler.removeCallbacksAndMessages(null);super.onDestroy();}
