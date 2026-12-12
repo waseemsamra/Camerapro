@@ -301,10 +301,10 @@ final class SceneProcessor {
     // The dark frame is useful for highlight recovery, not noisy near-black shadows.
     if(wb>0)wb*=Math.max(0,Math.min(1,(l*localGb-.012)/.035));
     // Anchor well-exposed texture to the reference to limit blur from residual registration error.
-    if(l>.035&&l<.72){double horizontal=Math.abs(aY[Math.max(0,x-1)]-aY[Math.min(w-1,x+1)]);double vertical=Math.abs(prevY[x]-nextY[x]);double protect=Math.max(0,Math.min(1,(Math.max(horizontal,vertical)-7)/23));double exposed=Math.min(1,Math.min((l-.035)/.065,(.72-l)/.12));wa*=1+1.35*protect*exposed;}if(wb>.025)usedB++;if(wc>.025)usedC++;
+    if(l>.035&&l<.72){double horizontal=Math.abs(aY[Math.max(0,x-1)]-aY[Math.min(w-1,x+1)]);double vertical=Math.abs(prevY[x]-nextY[x]);double protect=Math.max(0,Math.min(1,(Math.max(horizontal,vertical)-7)/23));double exposed=Math.min(1,Math.min((l-.035)/.065,(.72-l)/.12));wa*=1+2.75*protect*exposed;double edgeGuard=1-.42*protect*exposed;wb*=edgeGuard;wc*=edgeGuard;}if(wb>.025)usedB++;if(wc>.025)usedC++;
     double den=wa+wb+wc,red=mix(Color.red(p),Color.red(q),Color.red(r),wa,wb,wc,localGb,gc,den),green=mix(Color.green(p),Color.green(q),Color.green(r),wa,wb,wc,localGb,gc,den),blue=mix(Color.blue(p),Color.blue(q),Color.blue(r),wa,wb,wc,localGb,gc,den);
     double lum=.2126*red+.7152*green+.0722*blue;
-    double mapped=lum<.5?lum+.13*Math.sqrt(Math.max(0,lum))*(1-lum)*(1-lum):.5+(lum-.5)/(1+1.15*(lum-.5));double scale=mapped/Math.max(.0001,lum);
+    double shoulder=Math.max(0,lum-.5);double mapped=lum-shoulder+shoulder/(1+.80*shoulder)+.10*Math.sqrt(Math.max(0,lum))*(1-lum)*(1-lum);double scale=mapped/Math.max(.0001,lum);
     rr[x]=Color.rgb(srgb(red*scale),srgb(green*scale),srgb(blue*scale));
    }out.setPixels(rr,0,w,0,y,w,1);int[] tmp=prev;prev=aa;aa=next;next=tmp;double[] tmpY=prevY;prevY=aY;aY=nextY;nextY=tmpY;if(y+1<h){a.getPixels(next,0,w,0,Math.min(h-1,y+2),w,1);encodedRow(next,nextY);}
   }int frames=1+(usedB>0?1:0)+(usedC>0?1:0);if(frames==1){out.recycle();return new HdrResult(null,1,detail+"; all pixels rejected");}return new HdrResult(out,frames,detail+"; contributed pixels dark="+usedB+", light="+usedC);

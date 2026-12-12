@@ -39,7 +39,7 @@ final class NightStack {
  static Shift recover(Bitmap a,Bitmap b,StringBuilder diagnostic){
   Shift alt=SceneProcessor.alignHdr(new SceneProcessor.GridPyramid(a),new SceneProcessor.GridPyramid(b),diagnostic);
   if(alt==null)return null;
-  if(!verified(a,b,alt)){diagnostic.append("; photometric check rejected");return null;}
+  if(!verified(a,b,alt,diagnostic)){diagnostic.append("; photometric check rejected");return null;}
   diagnostic.append("; photometric check accepted");return alt;
  }
  // Anti-aliased raw-luma gradient refinement. HDR additionally validates exposure and scene agreement.
@@ -64,13 +64,15 @@ final class NightStack {
    return new Shift((int)Math.round(bestX*w/(double)tw),(int)Math.round(bestY*h/(double)th));
   }finally{if(aa!=a)aa.recycle();if(bb!=b)bb.recycle();}
  }
- static boolean verified(Bitmap a,Bitmap b,Shift s){
+ static boolean verified(Bitmap a,Bitmap b,Shift s){return verified(a,b,s,null);}
+ static boolean verified(Bitmap a,Bitmap b,Shift s,StringBuilder diagnostic){
   if(s==null)return false;
   int w=a.getWidth(),h=a.getHeight(),step=Math.max(4,Math.min(w,h)/100),n=0,bad=0;double error=0;
   if(Math.abs(s.dx)>w*.12||Math.abs(s.dy)>h*.12)return false;
   for(int y=step;y<h-step;y+=step)for(int x=step;x<w-step;x+=step){int xx=x+s.dx,yy=y+s.dy;if(xx<0||xx>=w||yy<0||yy>=h)continue;
    double l=PhotoStudio.lum(a.getPixel(x,y)),m=PhotoStudio.lum(b.getPixel(xx,yy)),d=Math.abs(l-m);if(l<5||l>250)continue;n++;error+=d;if(d>12+.12*l)bad++;
   }
+  if(diagnostic!=null&&n>0)diagnostic.append(String.format(java.util.Locale.US,"; photometric MAE %.2f/13.00, outliers %.1f%%/18.0%%, samples %d, shift %d,%d",error/n,100.0*bad/n,n,s.dx,s.dy));
   return n>=100&&error/n<=13&&bad/(double)n<.18;
  }
  static Result combine(Bitmap a,Bitmap b,Bitmap c){
