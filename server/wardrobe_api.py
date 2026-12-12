@@ -51,12 +51,91 @@ def signed(path,token):
     if not link.startswith("/object/sign/"): raise Problem(502,"Unable to sign image")
     return URL+"/storage/v1"+link
 
+
+# ImageKit is optional. Supabase remains the authoritative original and access check.
+IK_ENDPOINT=os.getenv("IMAGEKIT_URL_ENDPOINT","").rstrip("/")
+IK_KEY=os.getenv("IMAGEKIT_PRIVATE_KEY","")
+IK_FOLDER=os.getenv("IMAGEKIT_FOLDER","/clothing-library").rstrip("/")
+IK_ENABLED=os.getenv("PROLENS_ENABLE_IMAGEKIT","false").lower()=="true"
+
+def ik_configured():
+    return bool(IK_KEY and re.fullmatch(r"https://ik\.imagekit\.io/[A-Za-z0-9_-]+",IK_ENDPOINT)
+                and re.fullmatch(r"/[A-Za-z0-9_/-]+",IK_FOLDER) and ".." not in IK_FOLDER)
+
+def ik_request(url,method,body=None,content_type=None):
+    if not ik_configured(): raise Problem(503,"ImageKit is not configured")
+    headers={"Authorization":"Basic "+base64.b64encode((IK_KEY+":").encode()).decode()}
+    if content_type: headers["Content-Type"]=content_type
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url,data=body,headers=headers,method=method),timeout=20) as response:
+            raw=response.read(1024*1024+1)
+            if len(raw)>1024*1024: raise ValueError()
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as e:
+        if method=="DELETE" and e.code==404: return {}
+        raise Problem(502,"ImageKit request failed")
+    except (urllib.error.URLError,TimeoutError,ValueError):
+        raise Problem(502,"ImageKit request failed")
+
+def ik_valid_path(path):
+    return isinstance(path,str) and path.startswith(IK_FOLDER+"/") and bool(re.fullmatch(r"[A-Za-z0-9_-]+\.jpg",path[len(IK_FOLDER)+1:]))
+
+def ik_delete(file_id):
+    if not isinstance(file_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",file_id): raise Problem(502,"Invalid ImageKit file ID")
+    ik_request("https://api.imagekit.io/v1/files/"+file_id,"DELETE")
+
+def ik_upload(raw,identifier):
+    name=item_id(identifier)+".jpg"
+    boundary="prolens-"+uuid.uuid4().hex
+    parts=[]
+    for k,v in {"fileName":name,"folder":IK_FOLDER,"isPrivateFile":"true","useUniqueFileName":"true","responseFields":"isPrivateFile"}.items():
+        parts.append(("--"+boundary+"\r\nContent-Disposition: form-data; name=\""+k+"\"\r\n\r\n"+v+"\r\n").encode())
+    parts.extend([("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+name+"\"\r\nContent-Type: image/jpeg\r\n\r\n").encode(),raw,b"\r\n",("--"+boundary+"--\r\n").encode()])
+    result=ik_request("https://upload.imagekit.io/api/v1/files","POST",b"".join(parts),"multipart/form-data; boundary="+boundary)
+    file_id=result.get("fileId",""); path=result.get("filePath","")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}",file_id): raise Problem(502,"Invalid ImageKit response")
+    if result.get("isPrivateFile") is not True or not ik_valid_path(path):
+        ik_delete(file_id)
+        raise Problem(502,"ImageKit did not confirm a private catalog file")
+    return file_id,path
+
+def ik_signed(path):
+    import hmac,hashlib,time
+    if not ik_configured() or not ik_valid_path(path): raise Problem(503,"Invalid ImageKit configuration")
+    relative="tr:w-600,q-80/"+path.lstrip("/")
+    expiry=str(int(time.time())+300)
+    sig=hmac.new(IK_KEY.encode(),(relative+expiry).encode(),hashlib.sha1).hexdigest()
+    return IK_ENDPOINT+"/"+relative+"?ik-t="+expiry+"&ik-s="+sig
+
+def mirror_approved(identifier):
+    """Trusted operator CLI only; never exposed as a mobile API endpoint."""
+    if not IK_ENABLED or not ik_configured(): raise Problem(503,"ImageKit disabled or not configured")
+    identifier=item_id(identifier)
+    query="/rest/v1/clothing_library?id=eq."+identifier+"&approved=eq.true&rights_confirmed=eq.true"
+    rows=call(query+"&select=id,image_path,imagekit_file_id,imagekit_path",admin=True)
+    if not rows: raise Problem(404,"Approved outfit not found")
+    row=rows[0]
+    if row.get("imagekit_file_id"): return {"mirrored":True,"existing":True}
+    raw=call("/storage/v1/object/authenticated/"+BUCKET+"/"+row["image_path"],admin=True,binary=True)
+    if not raw.startswith(b"\xff\xd8\xff") or len(raw)>MAX_IMAGE: raise Problem(400,"Invalid garment")
+    file_id,path=ik_upload(raw,identifier)
+    try:
+        updated=call(query+"&imagekit_file_id=is.null",method="PATCH",admin=True,prefer="return=representation",data={"imagekit_file_id":file_id,"imagekit_path":path})
+        if not isinstance(updated,list) or len(updated)!=1: raise Problem(409,"Outfit changed during mirroring")
+    except Problem:
+        # A network timeout can occur after the DB commits. Check before cleanup.
+        current=call("/rest/v1/clothing_library?id=eq."+identifier+"&select=imagekit_file_id",admin=True)
+        if not current or current[0].get("imagekit_file_id")!=file_id:
+            ik_delete(file_id)
+            raise
+    return {"mirrored":True,"existing":False}
+
 def item_id(value):
     try: return str(uuid.UUID(str(value)))
     except (ValueError,TypeError,AttributeError): raise Problem(400,"Invalid outfit ID")
 
 def get_item(identifier,token):
-    rows=call("/rest/v1/clothing_library?select=id,name,category,image_path,owner_id,approved&id=eq."+item_id(identifier),token)
+    rows=call("/rest/v1/clothing_library?select=id,name,category,image_path,owner_id,approved,imagekit_file_id&id=eq."+item_id(identifier),token)
     if not rows: raise Problem(404,"Outfit unavailable")
     return rows[0]
 
@@ -143,7 +222,7 @@ def handle(h):
             if category!="All" and category not in CATEGORIES: raise Problem(400,"Invalid category")
             offset=data.get("offset",0)
             if type(offset)!=int or not 0<=offset<=10000: raise Problem(400,"Invalid page")
-            query="/rest/v1/clothing_library?select=id,name,category,image_path,owner_id,approved,sharing_requested&order=created_at.desc&limit=24&offset="+str(offset)
+            query="/rest/v1/clothing_library?select=id,name,category,image_path,owner_id,approved,sharing_requested,imagekit_path&order=created_at.desc&limit=24&offset="+str(offset)
             query+=("&approved=eq.true" if shared is True else "&owner_id=eq."+uid)
             if shared is True:
                 plan=call("/rest/v1/clothing_access?select=paid_until&paid_until=gt.now()",token)
@@ -151,7 +230,12 @@ def handle(h):
             if category!="All": query+="&category=eq."+urllib.parse.quote(category)
             rows=call(query,token)
             for row in rows:
-                row["image_url"]=signed(row.pop("image_path"),token)
+                original=row.pop("image_path")
+                mirror=row.pop("imagekit_path",None)
+                if shared is True and row.get("approved") and IK_ENABLED and mirror:
+                    try: row["image_url"]=ik_signed(mirror)
+                    except Problem: row["image_url"]=signed(original,token)
+                else: row["image_url"]=signed(original,token)
             return h.reply(200,{"items":rows,"next_offset":offset+len(rows) if len(rows)==24 else None}) or True
         if path=="/v1/wardrobe/add" and h.command=="POST":
             name=data.get("name",""); cat=data.get("category",""); share=data.get("share") is True
@@ -171,6 +255,7 @@ def handle(h):
         if path=="/v1/wardrobe/delete" and h.command=="POST":
             item=get_item(data.get("id"),token)
             if item["owner_id"]!=uid: raise Problem(403,"Only the owner may delete an outfit")
+            if item.get("imagekit_file_id"): ik_delete(item["imagekit_file_id"])
             call("/rest/v1/clothing_library?id=eq."+item["id"],method="DELETE",admin=True)
             try: call("/storage/v1/object/"+BUCKET+"/"+item["image_path"],method="DELETE",admin=True)
             except Problem: pass
@@ -195,3 +280,10 @@ def handle(h):
     except Problem as e: h.reply(e.status,{"error":e.message})
     except (ValueError,KeyError,TypeError,TimeoutError): h.reply(400,{"error":"Invalid request"})
     return True
+
+if __name__=="__main__":
+    import sys
+    if len(sys.argv)!=3 or sys.argv[1]!="mirror-approved":
+        sys.exit("Usage: python wardrobe_api.py mirror-approved OUTFIT_UUID")
+    try: print(json.dumps(mirror_approved(sys.argv[2])))
+    except Problem as e: sys.exit(e.message)
