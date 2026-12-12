@@ -41,7 +41,8 @@ public class MainActivity extends ComponentActivity {
  private final ExecutorService worker=Executors.newSingleThreadExecutor(); private FaceDetector detector;
  private boolean front,armed,busy; private volatile int generation;private int stable; private long readySince; private volatile long lastAnalysis;
  private static final int DIRECTOR=13;
- private View directorOverlay;private android.graphics.RectF directorBox;
+ private View directorOverlay;private android.graphics.RectF directorBox;private Button beautyButton;private int beautyLevel=1;
+ private static final String[] BEAUTY_NAMES={"Off","Natural","Editorial"};
  private boolean directorReady,directorFocusPending,directorFocused;
  private long directorFocusAt,directorManualUntil,directorLockedAt;
  private int directorRequest;
@@ -75,6 +76,7 @@ public class MainActivity extends ComponentActivity {
  directorOverlay=new View(this){final android.graphics.Paint pen=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);@Override protected void onDraw(android.graphics.Canvas canvas){super.onDraw(canvas);if(directorBox==null)return;pen.setStyle(android.graphics.Paint.Style.STROKE);pen.setStrokeWidth(dp(2));pen.setColor(directorReady?0xff77e0ab:GOLD);canvas.drawRoundRect(directorBox,dp(10),dp(10),pen);}};
  directorOverlay.setVisibility(View.GONE);frame.addView(directorOverlay,new FrameLayout.LayoutParams(-1,-1));gridOverlay=new View(this){final android.graphics.Paint pen=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);@Override protected void onDraw(android.graphics.Canvas c){super.onDraw(c);pen.setColor(0x70FFFFFF);pen.setStrokeWidth(dp(1));float w=getWidth(),h=getHeight();for(int i=1;i<3;i++){c.drawLine(w*i/3,0,w*i/3,h,pen);c.drawLine(0,h*i/3,w,h*i/3,pen);}}};gridOverlay.setVisibility(View.GONE);frame.addView(gridOverlay,new FrameLayout.LayoutParams(-1,-1));fillOverlay=new View(this){final android.graphics.Paint p=new android.graphics.Paint();@Override protected void onDraw(android.graphics.Canvas c){p.setColor(fillLevel==0?0xffaaa49b:fillLevel==1?0xffe1d7c7:0xfffff5e6);float w=getWidth(),h=getHeight(),b=Math.min(w,h)*(fillLevel==0?.08f:fillLevel==1?.12f:.16f);c.drawRect(0,0,w,b,p);c.drawRect(0,h-b,w,h,p);c.drawRect(0,b,b,h-b,p);c.drawRect(w-b,b,w,h-b,p);}};fillOverlay.setVisibility(View.GONE);frame.addView(fillOverlay,new FrameLayout.LayoutParams(-1,-1));histogram=new HistogramView(this);histogram.setVisibility(View.GONE);FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(dp(126),dp(65),Gravity.TOP|Gravity.END);hp.setMargins(dp(6),dp(6),dp(6),dp(6));frame.addView(histogram,hp);LinearLayout.LayoutParams viewfinderLp=new LinearLayout.LayoutParams(-1,0,1);viewfinderLp.setMargins(dp(8),0,dp(8),0);root.addView(frame,viewfinderLp);
  metrics=text("Lighting • Detail • Framing",13);root.addView(metrics);
+ beautyButton=new Button(this);beautyButton.setAllCaps(false);beautyButton.setTextColor(GOLD);beautyButton.setTextSize(12);beautyButton.setBackground(ripple(PANEL,0xff34363c,14));beautyButton.setText("Beauty: "+BEAUTY_NAMES[beautyLevel]);beautyButton.setVisibility(View.GONE);root.addView(beautyButton,new LinearLayout.LayoutParams(-1,dp(40)));beautyButton.setOnClickListener(v->{if(busy||binding||countdown)return;new android.app.AlertDialog.Builder(this).setTitle("AI beauty • preserve original").setSingleChoiceItems(BEAUTY_NAMES,beautyLevel,(d,i)->{beautyLevel=i;beautyButton.setText("Beauty: "+BEAUTY_NAMES[i]);d.dismiss();}).setNegativeButton("Cancel",null).show();});
  LinearLayout advanced=new LinearLayout(this);advanced.setOrientation(1);advanced.setVisibility(View.GONE);
  LinearLayout tools=controlRow(advanced);button(tools,"Studio").setOnClickListener(v->studioMenu());Button pro=button(tools,"Pro");pro.setContentDescription("Professional controls");pro.setOnClickListener(v->proMenu());button(tools,"Timer").setOnClickListener(v->chooseTimer());lookButton=button(tools,"Looks");lookButton.setOnClickListener(v->chooseLook());button(tools,"Grid").setOnClickListener(v->{gridEnabled=!gridEnabled;gridOverlay.setVisibility(gridEnabled?View.VISIBLE:View.GONE);});
  LinearLayout info=controlRow(root);resolution=text("Resolution: detecting",12);info.addView(resolution,new LinearLayout.LayoutParams(0,-2,1));zoomReadout=text("— ×",12);zoomReadout.setTextColor(GOLD);info.addView(zoomReadout);
@@ -113,7 +115,7 @@ public class MainActivity extends ComponentActivity {
  private void openNative(){if(busy)return;try{android.content.Intent i=new android.content.Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA);i.setPackage("com.sec.android.app.camera");startActivity(i);}catch(Exception e){try{startActivity(new android.content.Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA));}catch(Exception ex){Toast.makeText(this,"Camera app unavailable",Toast.LENGTH_SHORT).show();}}}
  private void adjustEv(int direction){if(camera==null||busy)return;ExposureState e=camera.getCameraInfo().getExposureState();if(!e.isExposureCompensationSupported()){Toast.makeText(this,"EV unavailable in this mode",Toast.LENGTH_SHORT).show();return;}int index=Math.max(e.getExposureCompensationRange().getLower(),Math.min(e.getExposureCompensationRange().getUpper(),e.getExposureCompensationIndex()+direction));camera.getCameraControl().setExposureCompensationIndex(index);Toast.makeText(this,String.format(java.util.Locale.US,"EV %.2f",index*e.getExposureCompensationStep().doubleValue()),Toast.LENGTH_SHORT).show();reset();}
  private void bind(){binding=true;manualFocusOn=false;int token=++generation;clearDirector();directorManualUntil=0;armed=false;auto.setText("Auto: OFF");auto.setEnabled(false);if(zoomUiSource!=null){zoomUiSource.removeObservers(this);zoomUiSource=null;}updateZoomUi(null);camera=null;capture=null;if(analysis!=null)analysis.clearAnalyzer();analysis=null;provider.unbindAll();try{
- CameraSelector selector=baseSelector();if(!available(mode))mode=0;boundNative=mode>=1&&mode<=4&&nativeMode(mode);if(boundNative)selector=extensions.getExtensionEnabledCameraSelector(selector,extensionMode(mode));detectedScene="Balanced";directorOverlay.setVisibility(mode==DIRECTOR?View.VISIBLE:View.GONE);if(histogram!=null){histogram.setVisibility(histogramOn&&analysisMode()?View.VISIBLE:View.GONE);histogram.update(new int[64],0,0);}
+ CameraSelector selector=baseSelector();if(!available(mode))mode=0;boundNative=mode>=1&&mode<=4&&nativeMode(mode);if(boundNative)selector=extensions.getExtensionEnabledCameraSelector(selector,extensionMode(mode));detectedScene="Balanced";directorOverlay.setVisibility(mode==DIRECTOR?View.VISIBLE:View.GONE);beautyButton.setVisibility(mode==DIRECTOR?View.VISIBLE:View.GONE);if(histogram!=null){histogram.setVisibility(histogramOn&&analysisMode()?View.VISIBLE:View.GONE);histogram.update(new int[64],0,0);}
  int rotation=preview.getDisplay()==null?Surface.ROTATION_0:preview.getDisplay().getRotation();
  lensTelemetry="Waiting for capture metadata";
  Preview.Builder pb=new Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_4_3).setTargetRotation(rotation);
@@ -201,8 +203,63 @@ public class MainActivity extends ComponentActivity {
   if(armed&&ready&&stable>=3&&now-readySince>=700)shoot();
  }
  private void shoot(){if(capture==null||busy||binding||countdown)return;busy=true;armed=false;reset();auto.setText("Auto: OFF");shutter.setEnabled(false);flip.setEnabled(false);modeButton.setEnabled(false);status.setText("Capturing");
- ContentValues v=new ContentValues();final boolean raw=mode==6;final int capturedLook=mode==6||mode==7?0:liveLook;final String sceneAtCapture=mode==8||mode==10?"Low light":detectedScene;final boolean smart=mode==9,swHdr=(mode==2&&softwareMode())||(smart&&"High contrast".equals(sceneAtCapture)),nightPortrait=mode==8||mode==10||mode==12||(smart&&"Low light".equals(sceneAtCapture)),swAuto=(mode==4&&softwareMode())||smart,studioPortrait=mode==11;final int frames=mode==10?6:3,blur=blurLevel;final boolean mixed=mode==12;final String captureLabel=modeName(mode).replace(' ','_');final String capturePath=swHdr||nightPortrait||studioPortrait||swAuto?"_BASE":boundNative?"_DEVICE":"";v.put(MediaStore.Images.Media.DISPLAY_NAME,"ProLens_"+captureLabel+capturePath+"_"+System.currentTimeMillis()+(raw?".dng":".jpg"));v.put(MediaStore.Images.Media.MIME_TYPE,raw?"image/x-adobe-dng":"image/jpeg");v.put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/ProLensAI");
- ImageCapture.OutputFileOptions out=new ImageCapture.OutputFileOptions.Builder(getContentResolver(),MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v).build();capture.takePicture(out,ContextCompat.getMainExecutor(this),new ImageCapture.OnImageSavedCallback(){public void onImageSaved(ImageCapture.OutputFileResults r){if(!raw)lastPhoto=r.getSavedUri();if(capturedLook>0&&lastPhoto!=null)saveLook(lastPhoto,capturedLook);if(swHdr&&lastPhoto!=null){startHdr(lastPhoto);return;}if(nightPortrait&&lastPhoto!=null){startNight(lastPhoto,frames,mixed);return;}if(studioPortrait&&lastPhoto!=null)processPortrait(lastPhoto,blur);else if(swAuto&&lastPhoto!=null)processScene(lastPhoto,sceneAtCapture);finishCapture(raw?"RAW DNG saved":"Saved to Gallery");Toast.makeText(MainActivity.this,"Original photo saved",Toast.LENGTH_SHORT).show();if(!raw&&!swAuto&&!nightPortrait&&!studioPortrait&&mode!=7&&autoEnhance&&lastPhoto!=null)enhanceCopy(lastPhoto);if(!raw&&autoStudio&&lastPhoto!=null&&!isFinishing()&&!isDestroyed()&&getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))openStudio(lastPhoto);}public void onError(ImageCaptureException e){finishCapture("Capture failed");}});}
+ ContentValues v=new ContentValues();final boolean raw=mode==6;final int capturedBeauty=mode==DIRECTOR?beautyLevel:0;final int capturedLook=mode==6||mode==7?0:liveLook;final String sceneAtCapture=mode==8||mode==10?"Low light":detectedScene;final boolean smart=mode==9,swHdr=(mode==2&&softwareMode())||(smart&&"High contrast".equals(sceneAtCapture)),nightPortrait=mode==8||mode==10||mode==12||(smart&&"Low light".equals(sceneAtCapture)),swAuto=(mode==4&&softwareMode())||smart,studioPortrait=mode==11;final int frames=mode==10?6:3,blur=blurLevel;final boolean mixed=mode==12;final String captureLabel=modeName(mode).replace(' ','_');final String capturePath=swHdr||nightPortrait||studioPortrait||swAuto||capturedBeauty>0?"_BASE":boundNative?"_DEVICE":"";v.put(MediaStore.Images.Media.DISPLAY_NAME,"ProLens_"+captureLabel+capturePath+"_"+System.currentTimeMillis()+(raw?".dng":".jpg"));v.put(MediaStore.Images.Media.MIME_TYPE,raw?"image/x-adobe-dng":"image/jpeg");v.put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/ProLensAI");
+ ImageCapture.OutputFileOptions out=new ImageCapture.OutputFileOptions.Builder(getContentResolver(),MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v).build();capture.takePicture(out,ContextCompat.getMainExecutor(this),new ImageCapture.OnImageSavedCallback(){public void onImageSaved(ImageCapture.OutputFileResults r){if(!raw)lastPhoto=r.getSavedUri();if(capturedLook>0&&lastPhoto!=null)saveLook(lastPhoto,capturedLook);if(capturedBeauty>0&&lastPhoto!=null){processBeauty(lastPhoto,capturedBeauty);return;}if(swHdr&&lastPhoto!=null){startHdr(lastPhoto);return;}if(nightPortrait&&lastPhoto!=null){startNight(lastPhoto,frames,mixed);return;}if(studioPortrait&&lastPhoto!=null)processPortrait(lastPhoto,blur);else if(swAuto&&lastPhoto!=null)processScene(lastPhoto,sceneAtCapture);finishCapture(raw?"RAW DNG saved":"Saved to Gallery");Toast.makeText(MainActivity.this,"Original photo saved",Toast.LENGTH_SHORT).show();if(!raw&&!swAuto&&!nightPortrait&&!studioPortrait&&mode!=7&&autoEnhance&&lastPhoto!=null)enhanceCopy(lastPhoto);if(!raw&&autoStudio&&lastPhoto!=null&&!isFinishing()&&!isDestroyed()&&getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))openStudio(lastPhoto);}public void onError(ImageCaptureException e){finishCapture("Capture failed");}});}
+ // On-device face landmarks guide restrained retouching. Never reshape features or change complexion.
+ private void processBeauty(Uri original,int level){
+  status.setText("Original saved • AI beauty processing");
+  studioWorker.execute(()->{Bitmap src=null,small=null,out=null;FaceDetector fd=null;Uri result=null;String message="Original saved • beauty unavailable";
+   try{
+    src=PhotoStudio.load(getApplicationContext(),original,photoBudget());
+    int w=src.getWidth(),h=src.getHeight();double scale=Math.min(1,1200.0/Math.max(w,h));
+    small=Bitmap.createScaledBitmap(src,Math.max(1,(int)(w*scale)),Math.max(1,(int)(h*scale)),true);
+    fd=FaceDetection.getClient(new FaceDetectorOptions.Builder().setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE).setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL).build());
+    java.util.List<Face> faces=com.google.android.gms.tasks.Tasks.await(fd.process(InputImage.fromBitmap(small,0)),6,TimeUnit.SECONDS);
+    if(faces.size()!=1){message="Original saved • beauty requires one clear face";}
+    else{
+     Face face=faces.get(0);FaceLandmark le=face.getLandmark(FaceLandmark.LEFT_EYE),re=face.getLandmark(FaceLandmark.RIGHT_EYE),nose=face.getLandmark(FaceLandmark.NOSE_BASE),mouth=face.getLandmark(FaceLandmark.MOUTH_BOTTOM);
+     Rect r=face.getBoundingBox();double sx=w/(double)small.getWidth(),sy=h/(double)small.getHeight();
+     if(le==null||re==null||nose==null||mouth==null||r.width()<55||Math.abs(face.getHeadEulerAngleY())>30||Math.abs(face.getHeadEulerAngleZ())>20){message="Original saved • facial landmarks uncertain";}
+     else{
+      double cx=r.exactCenterX()*sx,cy=r.exactCenterY()*sy,rx=r.width()*sx*.45,ry=r.height()*sy*.48;
+      android.graphics.PointF[] points={le.getPosition(),re.getPosition(),nose.getPosition(),mouth.getPosition()};
+      double[] px=new double[4],py=new double[4];for(int i=0;i<4;i++){px[i]=points[i].x*sx;py[i]=points[i].y*sy;}
+      out=src.copy(Bitmap.Config.ARGB_8888,true);if(out==null)throw new IllegalStateException("No output bitmap");
+      int x0=Math.max(0,(int)Math.floor(cx-rx)),x1=Math.min(w,(int)Math.ceil(cx+rx)),y0=Math.max(0,(int)Math.floor(cy-ry)),y1=Math.min(h,(int)Math.ceil(cy+ry));
+      int width=x1-x0,height=y1-y0;if(width<1||height<1)throw new IllegalStateException("Empty face");
+      int radius=Math.max(1,Math.min(4,(int)(rx/100)));int[] row=new int[width],prev=new int[width],next=new int[width];double strength=level==2?.62:.38;int changed=0;
+      for(int y=y0;y<y1;y++){
+       src.getPixels(row,0,width,x0,y,width,1);src.getPixels(prev,0,width,x0,Math.max(0,y-radius),width,1);src.getPixels(next,0,width,x0,Math.min(h-1,y+radius),width,1);
+       int[] edited=row.clone();
+       for(int j=0;j<width;j++){
+        int x=x0+j;double dx=(x-cx)/rx,dy=(y-cy)/ry,q=dx*dx+dy*dy;if(q>=1||dy<-.77||dy>.82)continue;
+        double mask=beautyClamp((1-q)/.46)*beautyClamp((dy+.77)/.23)*beautyClamp((.82-dy)/.24);
+        for(int i=0;i<4;i++){double ex=(x-px[i])/(rx*(i==3?.55:i==2?.30:.38)),ey=(y-py[i])/(ry*(i==3?.24:i==2?.28:.25));mask*=beautyClamp((ex*ex+ey*ey-.65)/.70);}
+        if(mask<.02)continue;
+        int p=row[j],red=Color.red(p),green=Color.green(p),blue=Color.blue(p);double l=PhotoStudio.lum(p);
+        double visible=beautyClamp((l-18)/35)*beautyClamp((242-l)/42);
+        // Reject strong edges and chroma outliers; smooth small texture variations only.
+        int[] neighbors={row[Math.max(0,j-radius)],row[Math.min(width-1,j+radius)],prev[j],next[j]};
+        double sum=l,weights=1,maxEdge=0;
+        for(int n:neighbors){double nl=PhotoStudio.lum(n),d=Math.abs(nl-l);maxEdge=Math.max(maxEdge,d);double chroma=Math.abs((Color.red(n)-Color.green(n))-(red-green))+Math.abs((Color.blue(n)-Color.green(n))-(blue-green));double a=beautyClamp(1-d/23)*beautyClamp(1-chroma/35);sum+=nl*a;weights+=a;}
+        double smooth=(sum/weights-l)*strength*mask*visible*beautyClamp(1-maxEdge/30);
+        // Mild local green spill relief, not a target skin color or global whitening.
+        double spill=Math.min(9,Math.max(0,green-Math.max(red,blue)-12))*mask*visible*strength;
+        int rr=PhotoStudio.clamp(red+smooth+spill*.35),gg=PhotoStudio.clamp(green+smooth-spill*.45),bb=PhotoStudio.clamp(blue+smooth+spill*.35);
+        int v=Color.rgb(rr,gg,bb);edited[j]=v;if(v!=p)changed++;
+       }
+       out.setPixels(edited,0,width,x0,y,width,1);
+      }
+      if(changed>0){result=PhotoStudio.save(getApplicationContext(),out,"ProLens_AI_Beauty_"+BEAUTY_NAMES[level]);message="AI beauty • "+BEAUTY_NAMES[level]+" saved";}else message="Original saved • no retouch needed";
+     }
+    }
+   }catch(Exception|OutOfMemoryError e){message="Original saved • beauty processing unavailable";}
+   finally{if(fd!=null)fd.close();if(small!=null&&small!=src)small.recycle();if(src!=null)src.recycle();if(out!=null)out.recycle();}
+   final Uri ready=result;final String msg=message;
+   runOnUiThread(()->{if(isDestroyed())return;if(ready!=null&&original.equals(lastPhoto))lastPhoto=ready;finishCapture(msg);Toast.makeText(this,msg,Toast.LENGTH_LONG).show();});
+  });
+ }
+ private static double beautyClamp(double v){return Math.max(0,Math.min(1,v));}
  // Prefer the finished result in Photos, but never replace a newer capture.
  private void showProcessed(Uri original,Uri processed,String msg){runOnUiThread(()->{if(isDestroyed())return;if(original.equals(lastPhoto)){lastPhoto=processed;if(!busy)status.setText(msg);}Toast.makeText(this,msg,Toast.LENGTH_LONG).show();});}
  private void startNight(Uri original,int frames,boolean mixed){
