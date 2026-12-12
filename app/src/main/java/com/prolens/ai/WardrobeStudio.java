@@ -52,7 +52,7 @@ final class WardrobeStudio {
   if(running||!alive())return;running=true;
   ProgressDialog p=new ProgressDialog(host);p.setMessage(message);p.setCancelable(false);p.show();
   worker.execute(()->{Object result=null;Exception failure=null;try{result=work.run();}catch(Exception e){failure=e;}catch(OutOfMemoryError e){failure=new IOException("Image too large");}
-   final Object value=result;final Exception error=failure;host.runOnUiThread(()->{running=false;if(!alive())return;p.dismiss();if(error==null){done.run(value);}else{boolean expired=error instanceof ApiError&&((ApiError)error).status==401;note("Wardrobe",error.getMessage()==null?"Request failed":error.getMessage(),()->{if(expired){forget();login();}else if(accountEntry&&(!access.isEmpty()||!refresh.isEmpty())){accountEntry=false;showMenu();}else showMenu();});}});
+   final Object value=result;final Exception error=failure;host.runOnUiThread(()->{running=false;if(!alive())return;p.dismiss();if(error==null){done.run(value);}else{boolean expired=error instanceof ApiError&&((ApiError)error).status==401;note("Wardrobe",error.getMessage()==null?"Request failed":error.getMessage(),()->{if(expired){forget();login();}else if(accountEntry){accountEntry=false;showMenu();}else showMenu();});}});
   });
  }
  private JSONObject request(String path,JSONObject data,String token)throws Exception{
@@ -114,7 +114,7 @@ final class WardrobeStudio {
   accountButton(l,registering?"Already registered? Sign in":"New here? Create account",false,()->{if(running)return;String e=email.getText().toString().trim();holder[0].dismiss();login(!registering,e);});
   accountButton(l,"Continue to camera",false,()->{if(!running)holder[0].dismiss();});space(l,4);TextView footer=smallLabel("Your camera works offline. Cloud features require an account.",11,SOFT);footer.setGravity(android.view.Gravity.CENTER);l.addView(footer);holder[0]=accountDialog(l);holder[0].setCancelable(false);
  }
- private String displayEmail(){try{String[] parts=access.split("\\\\.");JSONObject claims=new JSONObject(new String(Base64.decode(parts[1],Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING),StandardCharsets.UTF_8));return claims.optString("email","Signed-in account");}catch(Exception e){return "Signed-in account";}}
+ private String displayEmail(){try{String[] parts=access.split("\\.");JSONObject claims=new JSONObject(new String(Base64.decode(parts[1],Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING),StandardCharsets.UTF_8));return claims.optString("email","Signed-in account");}catch(Exception e){return "Signed-in account";}}
  private void accountHome(){async("Loading your account…",()->api("/v1/account/summary",null),res->{JSONObject j=(JSONObject)res;LinearLayout l=accountColumn();heading(l,"My account",displayEmail());space(l,10);
   LinearLayout wallet=new LinearLayout(host);wallet.setOrientation(1);wallet.setPadding(dp(14),dp(12),dp(14),dp(12));wallet.setBackground(shape(CARD,0xff383a42,14));l.addView(wallet);wallet.addView(smallLabel("AI CREDIT BALANCE",10,SOFT));wallet.addView(smallLabel(j.has("credits")?String.valueOf(j.optLong("credits")):"Unavailable",22,GOLD));wallet.addView(smallLabel("Membership: "+(j.isNull("paid_until")?"Not active":j.optString("paid_until")),12,FG));
   space(l,8);final android.app.Dialog[] holder=new android.app.Dialog[1];
