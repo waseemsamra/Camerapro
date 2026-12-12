@@ -102,7 +102,9 @@ final class WardrobeStudio {
   android.app.Dialog d=new android.app.Dialog(host);d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);ScrollView scroll=new ScrollView(host);scroll.setFillViewport(false);scroll.addView(content);d.setContentView(scroll);d.show();android.view.Window w=d.getWindow();if(w!=null){w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));w.setLayout(Math.min(host.getResources().getDisplayMetrics().widthPixels-dp(24),dp(420)),-2);w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.setDimAmount(.7f);}return d;
  }
  void openAccount(){if(!alive()||running)return;accountEntry=true;async("Opening account…",()->{load();return !refresh.isEmpty();},v->{if((Boolean)v)accountHome();else login();});}
- void promptSignInOnLaunch(){if(!alive()||running)return;worker.execute(()->{load();boolean missing=refresh.isEmpty();host.runOnUiThread(()->{if(missing&&alive()&&!running){accountEntry=true;login();}});});}
+ private boolean startupShown=false;
+ void promptSignInOnLaunch(Runnable ready){if(!alive()||startupShown)return;startupShown=true;welcomeAnimation(()->{worker.execute(()->{load();boolean missing=refresh.isEmpty();host.runOnUiThread(()->{if(!alive())return;ready.run();if(missing&&!running){accountEntry=true;login();}});});});}
+
  private void login(){login(false,"");}
  private void login(boolean registering,String previousEmail){
   if(!alive())return;LinearLayout l=accountColumn();heading(l,registering?"Create account":"Welcome back",registering?"Create your private ProLens account.":"Sign in to your creative workspace.");space(l,12);
