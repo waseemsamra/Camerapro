@@ -58,7 +58,15 @@ final class CameraBenchmark {
   listener.progress("Benchmark "+(st+1)+"/4 • processing "+MODES[st]);
   try{worker.execute(()->{String line;try{line=analyze(st,n,batch,start,end,lo,hi,timing);}catch(Exception|OutOfMemoryError e){line=MODES[st]+": processing failed ("+e.getClass().getSimpleName()+")\n\n";}finally{clean(batch);}final String result=line;main.post(()->{if(canceled)return;report.append(result);stage++;main.postDelayed(this::next,450);});});}catch(Exception e){clean(batch);report.append(MODES[st]).append(": worker unavailable\n");finish();}
  }
- private String hdrTiming(){StringBuilder b=new StringBuilder("HDR capture timing (AE / settle / JPEG callback):");String[] names={"base","dark","light"};for(int i=0;i<files.length;i++){b.append("\n  ").append(names[i]).append(": ").append(ms(hdrAe[i])).append(" / ").append(ms(hdrSettle[i])).append(" / ").append(ms(hdrJpeg[i]));}if(files.length==3)b.append(String.format(Locale.US,"\n  requested EV: dark %+.2f, light %+.2f",(low-base)*step,(high-base)*step)).append("\n  sequence: base → dark → neutral bridge → light").append("\n  neutral bridge: ").append(ms(hdrBridge)).append(hdrBridgeConfirmed?" (confirmed)":" (not confirmed)").append("; separate from light AE");return b.toString();}
+ private String hdrTiming(){StringBuilder b=new StringBuilder("HDR capture timing (AE / settle / JPEG callback):");String[] names={"base","dark","light"};for(int i=0;i<files.length;i++){b.append("\n  ").append(names[i]).append(": ").append(ms(hdrAe[i])).append(" / ").append(ms(hdrSettle[i])).append(" / ").append(ms(hdrJpeg[i])).append(" • EXIF ").append(exposureMetadata(files[i]));}if(files.length==3)b.append(String.format(Locale.US,"\n  requested EV: dark %+.2f, light %+.2f",(low-base)*step,(high-base)*step)).append("\n  sequence: base → dark → neutral bridge → light").append("\n  neutral bridge: ").append(ms(hdrBridge)).append(hdrBridgeConfirmed?" (confirmed)":" (not confirmed)").append("; separate from light AE");return b.toString();}
+ // EXIF is read only after the complete bracket, not between exposures.
+ private static String exposureMetadata(File file){
+  try{if(file==null||file.length()==0)return "n/a";android.media.ExifInterface exif=new android.media.ExifInterface(file.getAbsolutePath());
+   String exposure=exif.getAttribute(android.media.ExifInterface.TAG_EXPOSURE_TIME),iso=exif.getAttribute("PhotographicSensitivity");
+   if(iso==null)iso=exif.getAttribute("ISOSpeedRatings");
+   return "exposure "+(exposure==null?"n/a":exposure+"s")+", ISO "+(iso==null?"n/a":iso);
+  }catch(Exception ignored){return "n/a";}
+ }
  private static String ms(long value){return value<0?"n/a":String.format(Locale.US,"%.2fs",value/1000.0);}
  private String analyze(int st,int n,File[] batch,long start,long end,double lo,double hi,String timing)throws Exception{
   if(n==0)return MODES[st]+": capture failed\n\n";

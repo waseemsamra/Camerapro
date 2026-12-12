@@ -65,7 +65,7 @@ final class PortraitProcessor {
     double vEdge=Math.abs(lp[x]-ln[x]);
     double structure=clamp((Math.max(hEdge,vEdge)-5)/18,0,1);
     double detail=Math.max(structure,clamp((Math.abs(edge)-3)/11,0,1));
-    double denoise=(night?.32:hdr?.19:.30)*shadow*(1-.88*detail),chrom=(night?.72:.58)*shadow*(1-.35*structure);
+    double denoise=(mixed?.24:night?.32:hdr?.19:.30)*shadow*(1-.88*detail),chrom=(night?.72:.58)*shadow*(1-.35*structure);
     double boost=(hdr?.16:night?.13:.09)*(1-.65*shadow)*structure;
     double clean=l-edge*denoise+clamp(edge,-11,11)*(boost+.09*detail);
     double redChroma=(r-l)*(1-chrom)+cr/weight*chrom,blueChroma=(b-l)*(1-chrom)+cb/weight*chrom;
@@ -90,7 +90,7 @@ final class PortraitProcessor {
     double exposure=lift*visible*clamp((205-l)/120,0,1);
     if(night)exposure+=10*shadow*visible+extra*clamp(l/24,0,1)*clamp((155-l)/100,0,1)*(1-.35*mask);
     // Soft toe lift in mixed lighting: retain true blacks, reduce crushed near-black areas.
-    if(mixed)exposure+=5.0*clamp(l/10,0,1)*clamp((52-l)/38,0,1);
+    if(night)exposure+=(mixed?5.0:3.0)*clamp(l/10,0,1)*clamp((52-l)/38,0,1);
     if(!hdr&&l>215)exposure-=Math.min(7,(l-215)*.15);
     row[x]=Color.rgb(PhotoStudio.clamp(r+exposure),PhotoStudio.clamp(g+exposure),PhotoStudio.clamp(b+exposure));
    }

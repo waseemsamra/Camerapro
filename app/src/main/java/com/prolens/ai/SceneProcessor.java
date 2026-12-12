@@ -127,7 +127,8 @@ final class SceneProcessor {
    return Math.max(0,Math.min(1,fade));
   }
  }
- static RegionalDark regionalDark(Bitmap ref,Bitmap other,double gain,NightStack.Shift sh){
+ static RegionalDark regionalDark(Bitmap ref,Bitmap other,double gain,NightStack.Shift sh){return regionalDark(ref,other,gain,sh,null);}
+ static RegionalDark regionalDark(Bitmap ref,Bitmap other,double gain,NightStack.Shift sh,DarkCurve curve){
   int w=ref.getWidth(),h=ref.getHeight(),step=Math.max(2,Math.min(w,h)/160),n=RegionalDark.N;
   int[][] seen=new int[2][n*n],good=new int[2][n*n];
   for(int y=step;y<h-step;y+=step)for(int x=step;x<w-step;x+=step){
@@ -137,7 +138,8 @@ final class SceneProcessor {
    int tile=(y*n/h)*n+x*n/w,fold=(x/step+y/step)&1;
    seen[fold][tile]++;
    double b=luma(other.getPixel(xx,yy));
-   if(b>=.015&&b<=.92&&Math.abs(l-b/gain)<=.035+.26*l)good[fold][tile]++;
+   double localGain=curve==null?gain:curve.at(l);
+   if(b>=.015&&b<=.92&&Math.abs(l-b/localGain)<=.035+.26*l)good[fold][tile]++;
   }
   RegionalDark result=new RegionalDark();int quadrants=0;
   for(int i=0;i<n*n;i++){
@@ -214,12 +216,22 @@ final class SceneProcessor {
   NightStack.Shift forward=refine(ap,bp,f.x*a.getWidth()/(double)p2.w,f.y*a.getHeight()/(double)p2.h,.40);
   NightStack.Shift backward=refine(bp,ap,rev.x*b.getWidth()/(double)q2.w,rev.y*b.getHeight()/(double)q2.h,.40);
   int tolerance=Math.max(2,(int)Math.ceil(Math.max(a.getWidth(),a.getHeight())/540.0));
-  if(forward==null||backward==null||Math.abs(forward.dx+backward.dx)>tolerance||Math.abs(forward.dy+backward.dy)>tolerance){diagnostic.append("; log refinement rejected");return rawRecovery(a,b,diagnostic);}
+  if(forward==null||backward==null||Math.abs(forward.dx+backward.dx)>tolerance||Math.abs(forward.dy+backward.dy)>tolerance){diagnostic.append("; log refinement rejected");NightStack.Shift seeded=seededRawRecovery(a,b,f.x*a.getWidth()/(double)p2.w,f.y*a.getHeight()/(double)p2.h,rev.x*b.getWidth()/(double)q2.w,rev.y*b.getHeight()/(double)q2.h,diagnostic);return seeded!=null?seeded:rawRecovery(a,b,diagnostic);}
   diagnostic.append("; reciprocal log");return forward;
  }
  // Alternate encoded-luma gradient correlation: insensitive to uniform contrast
  // scale; JPEG tone curves may favor it over log-linear gradients. Existing HDR
  // gain, spatial agreement and per-pixel fusion gates remain mandatory.
+ // Use the independently agreed log coarse seeds to search raw gradients locally.
+ // Both fine stages still require strong raw matches and reciprocal consistency.
+ static NightStack.Shift seededRawRecovery(Bitmap a,Bitmap b,double fx,double fy,double rx,double ry,StringBuilder diagnostic){
+  NightStack.Shift f=NightStack.rawRefine(a,b,fx,fy,540,6,.55),r=NightStack.rawRefine(b,a,rx,ry,540,6,.55);
+  int tol=Math.max(2,(int)Math.ceil(Math.max(a.getWidth(),a.getHeight())/540.0));
+  if(f==null||r==null||Math.abs(f.dx+r.dx)>tol*2||Math.abs(f.dy+r.dy)>tol*2){diagnostic.append("; seeded raw fine rejected");return null;}
+  NightStack.Shift u=NightStack.rawRefine(a,b,f.dx,f.dy,1080,3,.55),v=NightStack.rawRefine(b,a,r.dx,r.dy,1080,3,.55);
+  if(u==null||v==null||Math.abs(u.dx+v.dx)>tol||Math.abs(u.dy+v.dy)>tol){diagnostic.append("; seeded raw reciprocal rejected");return null;}
+  diagnostic.append("; seeded reciprocal raw");return u;
+ }
  static NightStack.Shift rawRecovery(Bitmap a,Bitmap b,StringBuilder diagnostic){
   NightStack.Shift f=NightStack.rawRefine(a,b,0,0,256,16,.55);
   NightStack.Shift r=NightStack.rawRefine(b,a,0,0,256,16,.55);
@@ -265,10 +277,20 @@ final class SceneProcessor {
      if(held.accepted&&held.good/(double)Math.max(1,held.samples)>=baseline.good/(double)Math.max(1,baseline.samples)+.03){partial=held;r.curve=candidate;}
     }
    }
-   if(!partial.accepted&&dark)r.regional=regionalDark(a,b,gb,shift);
+   if(!partial.accepted&&dark){
+    r.regional=regionalDark(a,b,gb,shift);
+    if(r.regional==null){
+     // Fit on one checkerboard fold; regionalDark still requires both folds
+     // to pass its original tile gates, including the independent held-out fold.
+     DarkCurve candidate=fitDarkCurve(a,b,gb,shift);
+     if(candidate!=null){RegionalDark recovered=regionalDark(a,b,gb,shift,candidate);
+      if(recovered!=null&&recovered.tiles>=4&&recovered.heldGood>=250){r.regional=recovered;r.curve=candidate;}
+     }
+    }
+   }
    if(!partial.accepted&&r.regional==null){r.reason=String.format(java.util.Locale.US,"scene disagreement (%.2fx; %s; %s)",gb,partial.detail(),alignment);return r;}
   }
-  r.shift=shift;r.gain=gb;r.partial=partial!=null;r.reason=String.format(java.util.Locale.US,"accepted %.2fx shift %d,%d",gb,shift.dx,shift.dy)+(r.regional!=null?" (regional recovery; "+r.regional.tiles+"/36 tiles; held good "+r.regional.heldGood+")":reliableDark?" (reliable dark samples)":partial!=null?(r.curve!=null?" (tone-aware partial; ":" (partial agreement; ")+partial.detail()+")":"")+" ["+alignment+"]";return r;
+  r.shift=shift;r.gain=gb;r.partial=partial!=null;r.reason=String.format(java.util.Locale.US,"accepted %.2fx shift %d,%d",gb,shift.dx,shift.dy)+(r.regional!=null?(r.curve!=null?" (tone-aware regional recovery; ":" (regional recovery; ")+r.regional.tiles+"/36 tiles; held good "+r.regional.heldGood+")":reliableDark?" (reliable dark samples)":partial!=null?(r.curve!=null?" (tone-aware partial; ":" (partial agreement; ")+partial.detail()+")":"")+" ["+alignment+"]";return r;
  }
  static Bitmap merge(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){return mergeDetailed(a,b,c,lowEv,highEv).image;}
  static HdrResult mergeDetailed(Bitmap a,Bitmap b,Bitmap c,double lowEv,double highEv){
