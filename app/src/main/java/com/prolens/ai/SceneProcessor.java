@@ -300,7 +300,7 @@ final class SceneProcessor {
   NightStack.Shift sb=dark.shift,sc=light.shift;double gb=dark.gain,gc=light.gain;
   String detail="Dark: "+dark.reason+"; light: "+light.reason;
   if(sb==null&&sc==null)return new HdrResult(null,1,detail);
-  int usedB=0,usedC=0;
+  int usedB=0,usedC=0,chromaGuarded=0;
   Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);int[] aa=new int[w],bb=new int[w],cc=new int[w],rr=new int[w],prev=new int[w],next=new int[w];
   a.getPixels(aa,0,w,0,0,w,1);System.arraycopy(aa,0,prev,0,w);a.getPixels(next,0,w,0,Math.min(1,h-1),w,1);
   // Reuse encoded reference luminance across the three rolling rows.
@@ -327,8 +327,30 @@ final class SceneProcessor {
     double den=wa+wb+wc,red=mix(Color.red(p),Color.red(q),Color.red(r),wa,wb,wc,localGb,gc,den),green=mix(Color.green(p),Color.green(q),Color.green(r),wa,wb,wc,localGb,gc,den),blue=mix(Color.blue(p),Color.blue(q),Color.blue(r),wa,wb,wc,localGb,gc,den);
     double lum=.2126*red+.7152*green+.0722*blue;
     double shoulder=Math.max(0,lum-.5);double mapped=lum-shoulder+shoulder/(1+.80*shoulder)+.10*Math.sqrt(Math.max(0,lum))*(1-lum)*(1-lum);double scale=mapped/Math.max(.0001,lum);
+    // Preserve the base JPEG's chromaticity where it is reliable. Brackets
+    // still determine luminance; large exposure-dependent hue shifts are
+    // pulled toward the base, never toward a gray-world or fixed skin target.
+    // Leave clipped highlights and very dark base pixels to bracket recovery.
+    if((wb>.025||wc>.025)&&l>.025&&l<.78&&lum>.0001){
+     int pr=Color.red(p),pg=Color.green(p),pb=Color.blue(p);
+     int peak=Math.max(pr,Math.max(pg,pb));
+     if(peak<248){
+      double br=LIN[pr],bg=LIN[pg],bl=LIN[pb],baseSum=br+bg+bl,fusedSum=red+green+blue;
+      if(baseSum>.0001&&fusedSum>.0001){
+       double drift=Math.max(Math.abs(red/fusedSum-br/baseSum),Math.max(Math.abs(green/fusedSum-bg/baseSum),Math.abs(blue/fusedSum-bl/baseSum)));
+       double confidence=Math.max(0,Math.min(1,Math.min((l-.025)/.045,(248-peak)/18.0)));
+       double t=Math.min(.80,Math.max(0,(drift-.045)/.12)*.80)*confidence;
+       double ratio=lum/l;
+       // Do not anchor to a color that would itself clip after tone mapping.
+       if(t>0&&Math.max(br,Math.max(bg,bl))*ratio*scale<=1){
+        red+=(br*ratio-red)*t;green+=(bg*ratio-green)*t;blue+=(bl*ratio-blue)*t;
+        chromaGuarded++;
+       }
+      }
+     }
+    }
     rr[x]=Color.rgb(srgb(red*scale),srgb(green*scale),srgb(blue*scale));
    }out.setPixels(rr,0,w,0,y,w,1);int[] tmp=prev;prev=aa;aa=next;next=tmp;double[] tmpY=prevY;prevY=aY;aY=nextY;nextY=tmpY;if(y+1<h){a.getPixels(next,0,w,0,Math.min(h-1,y+2),w,1);encodedRow(next,nextY);}
-  }int frames=1+(usedB>0?1:0)+(usedC>0?1:0);if(frames==1){out.recycle();return new HdrResult(null,1,detail+"; all pixels rejected");}return new HdrResult(out,frames,detail+"; contributed pixels dark="+usedB+", light="+usedC);
+  }int frames=1+(usedB>0?1:0)+(usedC>0?1:0);if(frames==1){out.recycle();return new HdrResult(null,1,detail+"; all pixels rejected");}return new HdrResult(out,frames,detail+"; contributed pixels dark="+usedB+", light="+usedC+"; base chroma guarded="+chromaGuarded);
  }
 }
