@@ -11,26 +11,31 @@ import hmac
 import json
 import os
 import threading
+import time
 import uuid
 import urllib.request
 import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+PROMPT_VERSION = "portrait-v2"
 STYLES = {
-    "natural": "Retouch the portrait with natural professional lighting, subtle texture refinement and soft under-eye shadows. Keep clothes and background unchanged.",
-    "luxury": "Create a high-end editorial executive portrait with tasteful tailored clothes, sophisticated grooming, clean studio surroundings and flattering lighting.",
-    "glow": "Create a premium lifestyle creator portrait, radiant but natural skin texture, elegant lighting and contemporary styling.",
-    "timeless": "Refine the portrait with gentle visible line softening and refreshed lighting, retaining recognizable age and natural texture. Do not change the apparent age drastically.",
-    "fashion": "Create an elegant fashion editorial portrait with tasteful modern clothing and a sophisticated studio environment.",
-    "cinematic": "Create a film-star-inspired cinematic portrait with controlled dramatic lighting, sophisticated clothing and a refined backdrop; do not imitate any specific real person.",
-    "arabian": "Create an elegant luxury portrait with tasteful modest clothing and a contemporary Arabian-inspired architectural backdrop.",
-    "travel": "Create a refined travel editorial portrait with elegant resort clothing and a scenic luxury resort background.",
+    "natural": "Professional natural retouch only. Neutralize green or orange lighting spill on the face without changing natural complexion. Balance exposure, gently soften temporary blemishes and harsh forehead or under-eye shadows, reduce noise, preserve pores, fine lines, facial hair, hairstyle, clothes, pose, and original background. Reduce distracting eyeglass reflections only where underlying eye detail is visible; do not invent eye detail.",
+    "luxury": "Create a premium executive editorial portrait with a beautifully fitted, tasteful tailored suit or sophisticated professional outfit, understated accessories, elegant office or studio environment, soft directional portrait lighting, refined natural grooming, and realistic fabric detail. Preserve the person's original hair color, beard pattern, glasses, distinctive marks, recognizable age, facial proportions, and expression. Reduce distracting glasses glare without changing eye shape.",
+    "glow": "Create a polished lifestyle creator portrait with soft flattering daylight, radiant natural skin, contemporary elegant styling, realistic hair detail, and an unobtrusive lifestyle backdrop. No exaggerated makeup or skin lightening. Preserve recognizable features and complexion.",
+    "timeless": "Create a naturally refreshed portrait with flattering soft lighting, gentle forehead and under-eye line softening, and realistic skin texture. Retain recognizable age, distinctive features, hair color, and existing clothes. Do not erase permanent marks or dramatically change apparent age.",
+    "fashion": "Create a sophisticated fashion editorial portrait with tasteful contemporary clothing, realistic tailoring and fabric texture, a refined studio setting, flattering lighting, and natural grooming. Preserve body proportions and facial identity.",
+    "cinematic": "Create a film-star-inspired cinematic portrait with dramatic but readable soft directional lighting, sophisticated clothing, realistic depth, and a refined backdrop. Do not imitate any specific real person, alter facial proportions, or exaggerate skin texture.",
+    "arabian": "Create an elegant luxury portrait with tasteful modest clothing, detailed realistic fabrics, and a contemporary Arabian-inspired architectural backdrop. Preserve the person's original identity and natural complexion, and avoid stereotypes.",
+    "travel": "Create a refined travel editorial portrait with tasteful resort clothing, a scenic upscale resort background, natural daylight, realistic depth of field, and true-to-life colors.",
 }
-IDENTITY = ("Edit the provided photograph, retaining the person's recognizable facial identity, "
-            "natural complexion, facial proportions, body proportions and expression. Preserve "
-            "glasses and distinctive features where possible. No skin whitening, artificial "
-            "plastic texture, extra people, invented brand logos, or text. Aim for a realistic "
-            "professional photograph, not a different person.")
+IDENTITY = ("Edit the supplied photograph rather than replacing the subject. Preserve the person's "
+            "recognizable identity, natural skin tone, facial geometry, eye shape and color, "
+            "distinctive marks, expression, natural age, hair and beard color and body proportions. "
+            "Preserve glasses if present; reduce glare conservatively. Correct unnatural colored "
+            "light before beautifying. Use professional photographic lighting, gentle skin refinement "
+            "and natural texture, not plastic smoothing. No skin whitening, fabricated brand logos, "
+            "extra people, or text. The result should look like a real photograph of the same person. "
+            "For group images preserve every person's identity and count; do not apply a single-person crop.")
 MAX_BODY = 8 * 1024 * 1024
 MAX_RESPONSE = 20 * 1024 * 1024
 KEY = os.environ.get("OPENAI_API_KEY", "")
@@ -93,6 +98,9 @@ class Handler(BaseHTTPRequestHandler):
             if used >= MAX_EDITS:
                 return self.reply(429, {"error": "Test edit limit reached"})
             used += 1  # Reserve a request even if upstream fails; never automatically retry paid calls.
+        request_id = uuid.uuid4().hex
+        started = time.monotonic()
+        print(json.dumps({"event": "style_started", "id": request_id, "style": style, "prompt_version": PROMPT_VERSION}), flush=True)
         fields = {
             "model": MODEL,
             "prompt": IDENTITY + "\n" + STYLES[style],
@@ -123,15 +131,22 @@ class Handler(BaseHTTPRequestHandler):
                 body = response.read(MAX_RESPONSE + 1)
             if len(body) > MAX_RESPONSE:
                 raise ValueError("oversize output")
-            result = json.loads(body)["data"][0]["b64_json"]
+            provider_data = json.loads(body)
+            result = provider_data["data"][0]["b64_json"]
             if not isinstance(result, str) or len(result) > MAX_RESPONSE:
                 raise ValueError("invalid output")
         except urllib.error.HTTPError as exc:
-            print("Image provider HTTP status:", exc.code, flush=True)
+            print(json.dumps({"event": "style_failed", "id": request_id, "provider_status": exc.code, "elapsed_ms": round((time.monotonic()-started)*1000)}), flush=True)
             return self.reply(502, {"error": "Image provider rejected request", "provider_status": exc.code})
         except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
             return self.reply(502, {"error": "Image provider unavailable"})
-        return self.reply(200, {"image": result, "style": style, "generated": True})
+        elapsed_ms = round((time.monotonic()-started)*1000)
+        with lock:
+            remaining = max(0, MAX_EDITS - used)
+        usage = provider_data.get("usage", {})
+        counts = {k: usage[k] for k in ("input_tokens", "output_tokens", "total_tokens") if isinstance(usage, dict) and isinstance(usage.get(k), int)}
+        print(json.dumps({"event": "style_completed", "id": request_id, "style": style, "elapsed_ms": elapsed_ms, "usage": counts, "prompt_version": PROMPT_VERSION}), flush=True)
+        return self.reply(200, {"image": result, "style": style, "generated": True, "request_id": request_id, "elapsed_ms": elapsed_ms, "remaining_test_requests": remaining, "prompt_version": PROMPT_VERSION})
 
 if __name__ == "__main__":
     if not 1 <= MAX_EDITS <= 100 or (ENABLED and (not KEY or len(TOKEN) < 24 or TOKEN.startswith("sk-"))):
