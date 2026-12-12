@@ -36,6 +36,7 @@ KEY = os.environ.get("OPENAI_API_KEY", "")
 TOKEN = os.environ.get("PROLENS_TEST_TOKEN", "")
 MODEL = os.environ.get("PROLENS_IMAGE_MODEL", "gpt-image-2.5-sunburst")
 MAX_EDITS = int(os.environ.get("PROLENS_MAX_EDITS", "5"))
+ENABLED = os.environ.get("PROLENS_ENABLE_AI", "false").lower() == "true"
 lock = threading.Lock()
 used = 0
 
@@ -52,12 +53,23 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(20)
+
+    def do_GET(self):
+        if self.path == "/health":
+            return self.reply(200, {"status": "ok", "service": "prolens-ai", "version": "1", "ai_enabled": ENABLED})
+        return self.reply(404, {"error": "Not found"})
+
     def do_POST(self):
         global used
         if self.path != "/v1/style":
             return self.reply(404, {"error": "Not found"})
-        if not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN):
+        if not TOKEN or not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN):
             return self.reply(401, {"error": "Unauthorized"})
+        if not ENABLED or not KEY:
+            return self.reply(503, {"error": "AI disabled for foundation testing"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= MAX_BODY:
@@ -70,7 +82,7 @@ class Handler(BaseHTTPRequestHandler):
             raw = base64.b64decode(photo, validate=True)
             if len(raw) < 10 or not raw.startswith(b"\xff\xd8\xff"):
                 raise ValueError("JPEG required")
-        except (ValueError, KeyError, TypeError, binascii.Error):
+        except (ValueError, KeyError, TypeError, binascii.Error, TimeoutError):
             return self.reply(400, {"error": "Invalid style or image"})
         with lock:
             if used >= MAX_EDITS:
@@ -104,6 +116,6 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200, {"image": result, "style": style, "generated": True})
 
 if __name__ == "__main__":
-    if not KEY or len(TOKEN) < 24 or TOKEN.startswith("sk-") or not 1 <= MAX_EDITS <= 100:
+    if not 1 <= MAX_EDITS <= 100 or (ENABLED and (not KEY or len(TOKEN) < 24 or TOKEN.startswith("sk-"))):
         raise SystemExit("Configure server API key, distinct private test token, and edit limit.")
-    ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("PORT", "8080"))), Handler).serve_forever()
+    ThreadingHTTPServer((os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8080"))), Handler).serve_forever()
