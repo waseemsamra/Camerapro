@@ -53,22 +53,26 @@ final class PortraitProcessor {
   // Cache the vertical ellipse coordinate once per scanline. Skip regions
   // outside their support; their smooth mask is exactly zero.
   Region[] faceArray=faces.toArray(new Region[0]);double[] faceY2=new double[faceArray.length];
+   // Cache scanline neighbor indices to avoid repeated boundary clamps.
+   int[] left=new int[w],right=new int[w];for(int x=0;x<w;x++){left[x]=Math.max(0,x-1);right[x]=Math.min(w-1,x+1);}
   for(int y=0;y<h;y++){
    for(int i=0;i<faceArray.length;i++){Region f=faceArray[i];double yy=(y-f.cy)/f.ry;faceY2[i]=yy*yy;}
    for(int x=0;x<w;x++){
     int c=cur[x];double r=Color.red(c),g=Color.green(c),b=Color.blue(c),l=lc[x];
     double lr=l,cr=r-l,cb=b-l,weight=1;
-    for(int k=0;k<4;k++){int p=k==0?cur[Math.max(0,x-1)]:k==1?cur[Math.min(w-1,x+1)]:k==2?prev[x]:next[x];double pl=k==0?lc[Math.max(0,x-1)]:k==1?lc[Math.min(w-1,x+1)]:k==2?lp[x]:ln[x],ww=Math.max(0,1-Math.abs(pl-l)/26);lr+=pl*ww;cr+=(Color.red(p)-pl)*ww;cb+=(Color.blue(p)-pl)*ww;weight+=ww;}
-    double smooth=lr/weight,edge=l-smooth,shadow=clamp((155-l)/130,0,1);
+    int xl=left[x],xr=right[x];
+     for(int k=0;k<4;k++){int p=k==0?cur[xl]:k==1?cur[xr]:k==2?prev[x]:next[x];double pl=k==0?lc[xl]:k==1?lc[xr]:k==2?lp[x]:ln[x],ww=Math.max(0,1-Math.abs(pl-l)/26);lr+=pl*ww;cr+=(Color.red(p)-pl)*ww;cb+=(Color.blue(p)-pl)*ww;weight+=ww;}
+    double invWeight=1.0/weight,smooth=lr*invWeight,edge=l-smooth,shadow=clamp((155-l)/130,0,1);
     // Fused frames already suppress noise. Preserve coherent edges instead of smoothing them a second time.
-    double hEdge=Math.abs(lc[Math.max(0,x-1)]-lc[Math.min(w-1,x+1)]);
+    double hEdge=Math.abs(lc[xl]-lc[xr]);
     double vEdge=Math.abs(lp[x]-ln[x]);
     double structure=clamp((Math.max(hEdge,vEdge)-5)/18,0,1);
     double detail=Math.max(structure,clamp((Math.abs(edge)-3)/11,0,1));
-    double denoise=(mixed?.24:night?.32:hdr?.19:.30)*shadow*(1-.88*detail),chrom=(night?.72:.58)*shadow*(1-.35*structure);
-    double boost=(hdr?.16:night?.13:.09)*(1-.65*shadow)*structure;
+    // Modest detail retention for fused HDR and night frames.
+     double denoise=(mixed?.24:night?.28:hdr?.13:.30)*shadow*(1-.88*detail),chrom=(night?.72:.58)*shadow*(1-.35*structure);
+    double boost=(hdr?.22:mixed?.13:night?.15:.09)*(1-.65*shadow)*structure;
     double clean=l-edge*denoise+clamp(edge,-11,11)*(boost+.09*detail);
-    double redChroma=(r-l)*(1-chrom)+cr/weight*chrom,blueChroma=(b-l)*(1-chrom)+cb/weight*chrom;
+    double redChroma=(r-l)*(1-chrom)+cr*invWeight*chrom,blueChroma=(b-l)*(1-chrom)+cb*invWeight*chrom;
     r=clean+redChroma;b=clean+blueChroma;g=clean-(.2126*redChroma+.0722*blueChroma)/.7152;
     double mask=0,fix=0,lift=0;
     for(int i=0;i<faceArray.length;i++){if(faceY2[i]>=1)continue;Region f=faceArray[i];double xx=(x-f.cx)/f.rx,q=xx*xx+faceY2[i];if(q>=1)continue;double m=clamp((1-q)/.48,0,1);m=m*m*(3-2*m);if(m>mask){mask=m;fix=f.green;lift=f.lift*m;}}
@@ -94,7 +98,7 @@ final class PortraitProcessor {
     if(!hdr&&l>215)exposure-=Math.min(7,(l-215)*.15);
     row[x]=Color.rgb(PhotoStudio.clamp(r+exposure),PhotoStudio.clamp(g+exposure),PhotoStudio.clamp(b+exposure));
    }
-   dst.setPixels(row,0,w,0,y,w,1);int[] tmp=prev;prev=cur;cur=next;next=tmp;src.getPixels(next,0,w,0,Math.min(h-1,y+2),w,1);double[] ltmp=lp;lp=lc;lc=ln;ln=ltmp;lumaRow(next,ln);
+   dst.setPixels(row,0,w,0,y,w,1);if(y+1<h){int[] tmp=prev;prev=cur;cur=next;next=tmp;double[] ltmp=lp;lp=lc;lc=ln;ln=ltmp;if(y+2<h){src.getPixels(next,0,w,0,y+2,w,1);lumaRow(next,ln);}else{System.arraycopy(cur,0,next,0,w);System.arraycopy(lc,0,ln,0,w);}}
   }return dst;
  }
 }
