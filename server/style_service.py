@@ -11,6 +11,7 @@ import hmac
 import json
 import os
 import threading
+import uuid
 import urllib.request
 import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -60,6 +61,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             return self.reply(200, {"status": "ok", "service": "prolens-ai", "version": "1", "ai_enabled": ENABLED})
+        if self.path == "/v1/status":
+            if not TOKEN or not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN):
+                return self.reply(401, {"error": "Unauthorized"})
+            return self.reply(200, {"status": "ok", "ai_enabled": ENABLED, "key_configured": bool(KEY), "model": MODEL, "remaining_test_requests": max(0, MAX_EDITS - used)})
         return self.reply(404, {"error": "Not found"})
 
     def do_POST(self):
@@ -88,19 +93,29 @@ class Handler(BaseHTTPRequestHandler):
             if used >= MAX_EDITS:
                 return self.reply(429, {"error": "Test edit limit reached"})
             used += 1  # Reserve a request even if upstream fails; never automatically retry paid calls.
-        data = {
+        fields = {
             "model": MODEL,
-            "images": [{"image_url": "data:image/jpeg;base64," + photo}],
             "prompt": IDENTITY + "\n" + STYLES[style],
             "quality": "high",
             "size": "1024x1536",
             "output_format": "jpeg",
-            "n": 1,
+            "n": "1",
         }
+        boundary = "prolens-" + uuid.uuid4().hex
+        parts = []
+        for name, value in fields.items():
+            parts.append(("--" + boundary + "\r\n"
+                          + 'Content-Disposition: form-data; name="' + name + '"\r\n\r\n'
+                          + value + "\r\n").encode("utf-8"))
+        parts.append(("--" + boundary + "\r\n"
+                      + 'Content-Disposition: form-data; name="image[]"; filename="portrait.jpg"\r\n'
+                      + "Content-Type: image/jpeg\r\n\r\n").encode("ascii"))
+        parts.extend([raw, b"\r\n", ("--" + boundary + "--\r\n").encode("ascii")])
         req = urllib.request.Request(
             "https://api.openai.com/v1/images/edits",
-            data=json.dumps(data).encode("utf-8"),
-            headers={"Authorization": "Bearer " + KEY, "Content-Type": "application/json"},
+            data=b"".join(parts),
+            headers={"Authorization": "Bearer " + KEY,
+                     "Content-Type": "multipart/form-data; boundary=" + boundary},
             method="POST",
         )
         try:
@@ -111,6 +126,9 @@ class Handler(BaseHTTPRequestHandler):
             result = json.loads(body)["data"][0]["b64_json"]
             if not isinstance(result, str) or len(result) > MAX_RESPONSE:
                 raise ValueError("invalid output")
+        except urllib.error.HTTPError as exc:
+            print("Image provider HTTP status:", exc.code, flush=True)
+            return self.reply(502, {"error": "Image provider rejected request", "provider_status": exc.code})
         except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError):
             return self.reply(502, {"error": "Image provider unavailable"})
         return self.reply(200, {"image": result, "style": style, "generated": True})
