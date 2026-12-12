@@ -69,11 +69,43 @@ final class NightStack {
   if(s==null)return false;
   int w=a.getWidth(),h=a.getHeight(),step=Math.max(4,Math.min(w,h)/100),n=0,bad=0;double error=0;
   if(Math.abs(s.dx)>w*.12||Math.abs(s.dy)>h*.12)return false;
-  for(int y=step;y<h-step;y+=step)for(int x=step;x<w-step;x+=step){int xx=x+s.dx,yy=y+s.dy;if(xx<0||xx>=w||yy<0||yy>=h)continue;
-   double l=PhotoStudio.lum(a.getPixel(x,y)),m=PhotoStudio.lum(b.getPixel(xx,yy)),d=Math.abs(l-m);if(l<5||l>250)continue;n++;error+=d;if(d>12+.12*l)bad++;
+  // Read scanlines in bulk rather than crossing JNI for every sampled pixel.
+  int cap=(w/step+1)*(h/step+1);
+  float[] base=new float[cap],delta=new float[cap];byte[] tile=new byte[cap];
+  int[] hist=new int[511],ar=new int[w],br=new int[w];
+  for(int y=step;y<h-step;y+=step){int yy=y+s.dy;if(yy<0||yy>=h)continue;
+   a.getPixels(ar,0,w,0,y,w,1);b.getPixels(br,0,w,0,yy,w,1);
+   for(int x=step;x<w-step;x+=step){int xx=x+s.dx;if(xx<0||xx>=w)continue;
+    double l=PhotoStudio.lum(ar[x]),m=PhotoStudio.lum(br[xx]),d=m-l;if(l<5||l>250)continue;
+    base[n]=(float)l;delta[n]=(float)d;tile[n]=(byte)(Math.min(3,y*4/h)*4+Math.min(3,x*4/w));
+    hist[Math.max(0,Math.min(510,(int)Math.round(d)+255))]++;n++;error+=Math.abs(d);if(Math.abs(d)>12+.12*l)bad++;
+   }
   }
   if(diagnostic!=null&&n>0)diagnostic.append(String.format(java.util.Locale.US,"; photometric MAE %.2f/13.00, outliers %.1f%%/18.0%%, samples %d, shift %d,%d",error/n,100.0*bad/n,n,s.dx,s.dy));
-  return n>=100&&error/n<=13&&bad/(double)n<.18;
+  if(n<100)return false;
+  double mae=error/n,rawBad=bad/(double)n;
+  if(mae<=13&&rawBad<.18)return true;
+  // Rescue only marginal failures explained by a small, coherent luma offset.
+  // Large disagreements, inconsistent regions and all local blend guards remain rejected.
+  if(mae>15||rawBad>.20)return false;
+  int cumulative=0,offset=0;
+  for(int i=0;i<hist.length;i++){cumulative+=hist[i];if(cumulative>=(n+1)/2){offset=i-255;break;}}
+  if(Math.abs(offset)<2||Math.abs(offset)>8)return false;
+  int[] counts=new int[16],outliers=new int[16];double[] errors=new double[16],signed=new double[16];
+  double normalizedError=0;int normalizedBad=0;
+  for(int i=0;i<n;i++){int t=tile[i];double d=Math.abs(delta[i]-offset);counts[t]++;errors[t]+=d;signed[t]+=delta[i];normalizedError+=d;
+   if(d>12+.12*base[i]){outliers[t]++;normalizedBad++;}
+  }
+  int good=0,covered=0;
+  for(int t=0;t<16;t++){if(counts[t]<25)continue;covered++;
+   double localMae=errors[t]/counts[t],localBad=outliers[t]/(double)counts[t],localOffset=signed[t]/counts[t];
+   if(localMae>19||localBad>.35)return false;
+   if(localMae<=13&&localBad<.18&&Math.abs(localOffset-offset)<=5)good++;
+  }
+  double adjusted=normalizedError/n,adjustedBad=normalizedBad/(double)n;
+  boolean accepted=covered>=12&&good*4>=covered*3&&adjusted<=12.5&&mae-adjusted>=1&&adjustedBad<.16;
+  if(diagnostic!=null)diagnostic.append(String.format(java.util.Locale.US,"; offset rescue %+d, normalized MAE %.2f, outliers %.1f%%, consistent regions %d/%d, %s",offset,adjusted,100*adjustedBad,good,covered,accepted?"accepted":"rejected"));
+  return accepted;
  }
  static Result combine(Bitmap a,Bitmap b,Bitmap c){
   Shift sb=align(a,b),sc=align(a,c);int n=1+(sb==null?0:1)+(sc==null?0:1);if(n==1)return new Result(null,1);
