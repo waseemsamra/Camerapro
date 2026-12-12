@@ -9,7 +9,7 @@ final class NightStack {
  static Shift align(Bitmap a,Bitmap b,StringBuilder diagnostic){
   if(b==null||a.getWidth()!=b.getWidth()||a.getHeight()!=b.getHeight()){diagnostic.append("missing/different dimensions");return null;}
   int w=a.getWidth(),h=a.getHeight(),tw=Math.max(32,(int)Math.round(w*180.0/Math.max(w,h))),th=Math.max(32,(int)Math.round(h*180.0/Math.max(w,h)));
-  Bitmap aa=Bitmap.createScaledBitmap(a,tw,th,true),bb=Bitmap.createScaledBitmap(b,tw,th,true);
+  Bitmap aa=SceneProcessor.alignmentScale(a,tw,th),bb=SceneProcessor.alignmentScale(b,tw,th);
   try{
    int[] ap=new int[tw*th],bp=new int[tw*th];aa.getPixels(ap,0,tw,0,0,tw,th);bb.getPixels(bp,0,tw,0,0,tw,th);
    float[] ax=new float[ap.length],ay=new float[ap.length],bx=new float[ap.length],by=new float[ap.length];double texture=0;
@@ -20,7 +20,7 @@ final class NightStack {
     for(int y=margin;y<th-margin;y+=2)for(int x=margin;x<tw-margin;x+=2){int i=y*tw+x,j=(y+sy)*tw+x+sx;cross+=ax[i]*bx[j]+ay[i]*by[j];na+=ax[i]*ax[i]+ay[i]*ay[i];nb+=bx[j]*bx[j]+by[j]*by[j];}
     double score=cross/Math.sqrt(Math.max(1,na*nb));if(score>best){best=score;dx=sx;dy=sy;}
    }
-   diagnostic.append(String.format(java.util.Locale.US,"raw180 %.2f (%d,%d); ",best,dx,dy));
+   diagnostic.append(String.format(java.util.Locale.US,"AA raw180 %.2f (%d,%d); ",best,dx,dy));
    if(best<.48||Math.abs(dx)==range||Math.abs(dy)==range)return recover(a,b,diagnostic);
    double fx=dx*w/(double)tw,fy=dy*h/(double)th;
    Shift standard=SceneProcessor.refine(a,b,fx,fy,.48);
@@ -42,10 +42,10 @@ final class NightStack {
   if(!verified(a,b,alt)){diagnostic.append("; photometric check rejected");return null;}
   diagnostic.append("; photometric check accepted");return alt;
  }
- // Raw-luma gradient refinement. HDR additionally validates exposure and scene agreement.
+ // Anti-aliased raw-luma gradient refinement. HDR additionally validates exposure and scene agreement.
  static Shift rawRefine(Bitmap a,Bitmap b,double dx,double dy,int size,int radius,double minimum){
   int w=a.getWidth(),h=a.getHeight(),tw=Math.max(3,(int)Math.round(w*Math.min(1,size/(double)Math.max(w,h)))),th=Math.max(3,(int)Math.round(h*Math.min(1,size/(double)Math.max(w,h))));
-  Bitmap aa=Bitmap.createScaledBitmap(a,tw,th,true),bb=Bitmap.createScaledBitmap(b,tw,th,true);
+  Bitmap aa=SceneProcessor.alignmentScale(a,tw,th),bb=SceneProcessor.alignmentScale(b,tw,th);
   try{
    int n=tw*th;int[] p=new int[n],q=new int[n];aa.getPixels(p,0,tw,0,0,tw,th);bb.getPixels(q,0,tw,0,0,tw,th);
    float[] ax=new float[n],ay=new float[n],bx=new float[n],by=new float[n];
