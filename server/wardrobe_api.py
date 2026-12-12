@@ -2,8 +2,8 @@
 import base64, binascii, json, os, re, uuid, urllib.request, urllib.error, urllib.parse
 
 URL=os.getenv("SUPABASE_URL","").rstrip("/")
-ANON=os.getenv("SUPABASE_ANON_KEY","")
-SERVICE=os.getenv("SUPABASE_SERVICE_ROLE_KEY","")
+ANON=os.getenv("SUPABASE_PUBLISHABLE_KEY") or os.getenv("SUPABASE_ANON_KEY","")
+SERVICE=os.getenv("SUPABASE_SECRET_KEY") or os.getenv("SUPABASE_SERVICE_ROLE_KEY","")
 BUCKET="clothing-library"
 CATEGORIES=("Casual","Luxury","Formal","Party wear","Traditional","Abaya","Streetwear","Sportswear","Accessories","Other")
 MAX_IMAGE=3*1024*1024
@@ -15,7 +15,11 @@ class Problem(Exception):
 
 def call(path, token=None, method="GET", data=None, admin=False, binary=False, prefer=None):
     key=SERVICE if admin else ANON
-    headers={"apikey":key,"Authorization":"Bearer "+(key if admin else token or key)}
+    headers={"apikey":key}
+    if token and not admin:
+        headers["Authorization"]="Bearer "+token
+    elif not key.startswith("sb_"):
+        headers["Authorization"]="Bearer "+key
     if data is not None:
         headers["Content-Type"]="image/jpeg" if isinstance(data,bytes) else "application/json"
     if prefer: headers["Prefer"]=prefer
@@ -88,6 +92,26 @@ def provider(portrait, garment):
 def handle(h):
     path=urllib.parse.urlsplit(h.path).path
     if not (path.startswith("/v1/account/") or path.startswith("/v1/wardrobe/")): return False
+    if path=="/v1/account/readiness" and h.command=="GET":
+        import hmac
+        test=os.getenv("PROLENS_TEST_TOKEN","")
+        if not test or not hmac.compare_digest(h.headers.get("Authorization",""),"Bearer "+test):
+            h.reply(401,{"error":"Unauthorized"}); return True
+        configured=bool(URL.startswith("https://") and ANON and SERVICE)
+        checks={"configured":configured,"auth":False,"schema":False,"storage":False}
+        if configured:
+            try:
+                call("/auth/v1/health"); checks["auth"]=True
+            except Problem: pass
+            try:
+                for table in ("clothing_library","prolens_wallets","clothing_access","wardrobe_generations"):
+                    call("/rest/v1/"+table+"?select=*&limit=0",admin=True)
+                checks["schema"]=True
+            except Problem: pass
+            try:
+                call("/storage/v1/bucket/"+BUCKET,admin=True); checks["storage"]=True
+            except Problem: pass
+        h.reply(200 if all(checks.values()) else 503,checks); return True
     try:
         if not URL.startswith("https://") or not ANON or not SERVICE: raise Problem(503,"Supabase is not configured on Railway")
         data={}
