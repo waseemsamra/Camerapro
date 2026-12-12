@@ -197,7 +197,7 @@ public class MainActivity extends ComponentActivity {
   if(camera==null||capture==null){finishCapture("Original saved");processScene(original,"High contrast");return;}
   ExposureState e=camera.getCameraInfo().getExposureState();double step=e.getExposureCompensationStep().doubleValue();int base=e.getExposureCompensationIndex();
   if(!e.isExposureCompensationSupported()||step<=0){finishCapture("Original saved • tone mapped copy");processScene(original,"High contrast");return;}
-  int delta=Math.max(1,(int)Math.round(1.0/step));int low=Math.max(e.getExposureCompensationRange().getLower(),base-delta),high=Math.min(e.getExposureCompensationRange().getUpper(),base+delta);
+  int delta=Math.max(1,(int)Math.round(1.0/step));int low=Math.max(e.getExposureCompensationRange().getLower(),base-delta),high=Math.min(e.getExposureCompensationRange().getUpper(),base+Math.max(1,(int)Math.round((2.0/3.0)/step)));
   if(low>=base||high<=base){finishCapture("Original saved • tone mapped copy");processScene(original,"High contrast");return;}
   final java.io.File[] files=new java.io.File[2];
   try{files[0]=java.io.File.createTempFile("hdr-dark-",".jpg",getCacheDir());files[1]=java.io.File.createTempFile("hdr-light-",".jpg",getCacheDir());}
