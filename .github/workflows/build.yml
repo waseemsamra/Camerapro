@@ -29,8 +29,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Run payment backend unit tests
-        run: python3 -m unittest discover -s server -p 'test_payment_api.py'
+      - name: Run payment, marketplace and social backend unit tests
+        run: python3 -m unittest discover -s server -p 'test_*_api.py'
       - run: gradle :app:assembleDebug --no-daemon
         env:
           PROLENS_ACCOUNT_BASE_URL: ${{ vars.PROLENS_ACCOUNT_BASE_URL }}
