@@ -1,8 +1,11 @@
 plugins { id 'com.android.application' }
+def accountBase = System.getenv('PROLENS_ACCOUNT_BASE_URL') ?: 'https://camerapro-production.up.railway.app'
+if (!(accountBase ==~ /https:\/\/[A-Za-z0-9.-]+/)) throw new GradleException('Invalid HTTPS account endpoint')
 android {
  namespace 'com.prolens.ai'
  compileSdk 36
  defaultConfig { applicationId 'com.prolens.ai'; minSdk 29; targetSdk 36; versionCode (System.getenv('GITHUB_RUN_NUMBER') ? 1000 + System.getenv('GITHUB_RUN_NUMBER').toInteger() * 100 + (System.getenv('GITHUB_RUN_ATTEMPT') ?: '1').toInteger() : 12); versionName (System.getenv('GITHUB_RUN_NUMBER') ? "1.0-rc6.${System.getenv('GITHUB_RUN_NUMBER')}.${System.getenv('GITHUB_RUN_ATTEMPT') ?: '1'}" : '1.0-rc6') }
+ defaultConfig { buildConfigField 'String', 'ACCOUNT_BASE_URL', '"' + accountBase + '"' }
  buildFeatures { buildConfig true }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
