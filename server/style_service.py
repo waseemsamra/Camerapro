@@ -8,6 +8,7 @@ No uploaded images or results are written to disk by this process.
 import wardrobe_api
 import payment_api
 import marketplace_api
+import social_api
 import base64
 import binascii
 import hmac
@@ -67,6 +68,7 @@ class Handler(BaseHTTPRequestHandler):
         self.connection.settimeout(20)
 
     def do_GET(self):
+        if social_api.handle(self): return
         if marketplace_api.handle(self): return
         if payment_api.handle(self): return
         if wardrobe_api.handle(self): return
@@ -79,6 +81,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(404, {"error": "Not found"})
 
     def do_POST(self):
+        if social_api.handle(self): return
         if marketplace_api.handle(self): return
         if payment_api.handle(self): return
         if wardrobe_api.handle(self): return
