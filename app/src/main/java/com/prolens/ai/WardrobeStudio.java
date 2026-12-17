@@ -158,7 +158,8 @@ final class WardrobeStudio {
   featurePair(l,"Pro Camera","Capture your next creation",()->holder[0].dismiss(),"My wardrobe","Private & premium outfits",()->{holder[0].dismiss();accountEntry=false;showMenu();});
   featurePair(l,"Wallet & history","Credits and recent activity",()->{holder[0].dismiss();summary();},"Refresh account","Update your membership",()->{holder[0].dismiss();accountHome();});
   section(l,"RECENT CREATIONS");JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("Your creations will appear here",14,FG));empty.addView(smallLabel("Explore the wardrobe to create your first outfit.",12,SOFT));}else for(int i=0;i<Math.min(3,history.length());i++){JSONObject g=history.optJSONObject(i);if(g!=null){LinearLayout card=premiumCard(l);card.addView(smallLabel(g.optString("outfit_name","Outfit"),15,FG));card.addView(smallLabel(g.optString("status")+"  •  "+g.optString("created_at"),11,SOFT));}}
-  section(l,"ACCOUNT");accountButton(l,"Sign out",false,()->{holder[0].dismiss();async("Signing out…",()->{try{api("/v1/account/logout",new JSONObject());}catch(Exception ignored){}finally{forget();}return true;},v->login());});
+  section(l,"ACCOUNT");accountButton(l,"Connected social accounts",true,()->{holder[0].dismiss();socialAccounts();});
+  accountButton(l,"Sign out",false,()->{holder[0].dismiss();async("Signing out…",()->{try{api("/v1/account/logout",new JSONObject());}catch(Exception ignored){}finally{forget();}return true;},v->login());});
   accountButton(l,"Back to camera",true,()->holder[0].dismiss());holder[0]=premiumPage(l);
  });}
  private void showMenu(){
@@ -304,6 +305,17 @@ final class WardrobeStudio {
  private void marketSubmit(String path,JSONObject data,TextView status,android.app.Dialog dialog){
   status.setText("Submitting test request…");
   worker.execute(()->{try{JSONObject result=api(path,data);boolean ok=result.optBoolean("completed")||result.optBoolean("updated");host.runOnUiThread(()->{if(alive()&&dialog.isShowing())status.setText(ok?"Test operation confirmed. Return to wallet to refresh.":"Operation not confirmed.");});}catch(Exception e){host.runOnUiThread(()->{if(alive()&&dialog.isShowing())status.setText("Not confirmed. Retry the same request or check your wallet before a new operation.");});}});
+ }
+
+ private void socialAccounts(){
+  if(!alive())return;LinearLayout l=pageColumn();heading(l,"Connected social accounts","Manage permission to publish to your social profiles.");space(l,14);
+  LinearLayout intro=premiumCard(l);intro.addView(smallLabel("YOUR ACCOUNT, YOUR CONTROL",12,GOLD));intro.addView(smallLabel("Normal photo sharing opens the installed social app and does not require a ProLens account connection. Direct publishing will require official authorization.",13,FG));intro.addView(smallLabel("Never enter a social media password or access token into ProLens.",12,SOFT));
+  for(String[] platform:new String[][]{{"Instagram","Creator or business account • Meta authorization required"},{"TikTok","Login Kit and Content Posting API • Approval required"},{"Facebook","Eligible Facebook Page • Meta authorization required"}}){
+   LinearLayout card=premiumCard(l);card.addView(smallLabel(platform[0],18,GOLD));card.addView(smallLabel(platform[1],13,FG));card.addView(smallLabel("IMPLEMENTATION REQUIRED • Direct account linking is not enabled",11,SOFT));
+   Button connect=accountButton(card,"Connect "+platform[0],false,()->{});connect.setEnabled(false);
+  }
+  LinearLayout privacy=premiumCard(l);privacy.addView(smallLabel("Privacy and permissions",15,FG));privacy.addView(smallLabel("Future connections will display the verified account, granted permissions and connection status, with an option to disconnect. No automatic publishing without your explicit approval.",12,SOFT));
+  final android.app.Dialog[] d=new android.app.Dialog[1];accountButton(l,"Back to profile",true,()->{d[0].dismiss();accountHome();});d[0]=premiumPage(l);
  }
 
 }
