@@ -23,7 +23,7 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 
 final class WardrobeStudio {
- private static final String BASE="https://camerapro-production.up.railway.app";
+ private static final String BASE=BuildConfig.ACCOUNT_BASE_URL;
  private static final String ALIAS="prolens_wardrobe_session_v1";
  private static final String[] CATS={"Casual","Luxury","Formal","Party wear","Traditional","Abaya","Streetwear","Sportswear","Accessories","Other"};
  private static final int MAX_IMAGE=3*1024*1024;
