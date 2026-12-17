@@ -221,9 +221,43 @@ final class WardrobeStudio {
   },result->host.wardrobeResult(source,(Uri)result,name));}).show();
  }
  private void summary(){async("Loading your account…",()->api("/v1/account/summary",null),res->{JSONObject j=(JSONObject)res;LinearLayout l=pageColumn();heading(l,"My wallet","Manage your AI credits and membership.");space(l,14);creditCard(l,j);
+  final android.app.Dialog[] d=new android.app.Dialog[1];
+  accountButton(l,"Purchase AI credits",true,()->{d[0].dismiss();purchasePage();});
+  section(l,"CREATOR EARNINGS");LinearLayout earnings=premiumCard(l);earnings.addView(smallLabel("Real-money earnings • Not activated",15,FG));earnings.addView(smallLabel("AI credits cannot be converted into cash. Creator earnings and withdrawal availability will be shown here after provider approval.",12,SOFT));
+  accountButton(earnings,"Withdrawal options",false,()->{d[0].dismiss();withdrawalPage();});
+  accountButton(l,"Credit transaction history",false,()->{d[0].dismiss();creditHistory();});
   section(l,"GENERATION HISTORY");JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("No generations yet",15,FG));empty.addView(smallLabel("Your outfit generation activity will appear here.",12,SOFT));}
   else for(int i=0;i<history.length();i++){JSONObject g=history.optJSONObject(i);if(g!=null){LinearLayout card=premiumCard(l);card.addView(smallLabel(g.optString("outfit_name","Outfit generation"),15,FG));card.addView(smallLabel(g.optString("status")+"  •  "+g.optInt("credits")+" credits",13,GOLD));card.addView(smallLabel(g.optString("created_at"),11,SOFT));}}
-  final android.app.Dialog[] d=new android.app.Dialog[1];accountButton(l,"Back",true,()->{d[0].dismiss();if(accountEntry)accountHome();else showMenu();});d[0]=premiumPage(l);
+  accountButton(l,"Back",true,()->{d[0].dismiss();if(accountEntry)accountHome();else showMenu();});d[0]=premiumPage(l);
  });}
+
+ private void purchasePage(){
+  if(!alive())return;LinearLayout l=pageColumn();heading(l,"Purchase AI credits","Secure Google Play checkout • UAE payment methods");space(l,14);
+  LinearLayout information=premiumCard(l);information.addView(smallLabel("GOOGLE PLAY BILLING",12,GOLD));information.addView(smallLabel("e& (Etisalat), du and eligible cards may appear in Google's checkout. Carrier eligibility is determined by Google Play.",13,FG));information.addView(smallLabel("License-test only. Do not pay with real money until live billing is approved.",12,SOFT));
+  TextView state=smallLabel("Checking implementation status…",13,GOLD);l.addView(state);
+  Button[] packages=new Button[PlayCreditStore.AMOUNTS.length];
+  section(l,"CREDIT PACKAGES");
+  for(int i=0;i<packages.length;i++){packages[i]=accountButton(l,String.format(java.util.Locale.US,"%,d credits • Price not configured",PlayCreditStore.AMOUNTS[i]),false,()->{});packages[i].setEnabled(false);}
+  l.addView(smallLabel("Prices will be supplied by Google Play. Credits are for digital services only and cannot be withdrawn.",12,SOFT));
+  final android.app.Dialog[] d=new android.app.Dialog[1];
+  accountButton(l,"Back to wallet",false,()->{d[0].dismiss();summary();});
+  d[0]=premiumPage(l);
+  PlayCreditStore store=new PlayCreditStore(host,worker,(path,body)->api(path,body),state,packages,()->{if(alive())Toast.makeText(host,"Verified test purchase. Refresh wallet to see balance.",Toast.LENGTH_LONG).show();});
+  d[0].setOnDismissListener(x->store.close());store.start();
+ }
+ private void withdrawalPage(){
+  if(!alive())return;LinearLayout l=pageColumn();heading(l,"Creator withdrawals","Implementation required");space(l,12);
+  LinearLayout card=premiumCard(l);card.addView(smallLabel("EARNINGS NOT ACTIVATED",13,GOLD));card.addView(smallLabel("Only eligible real creator earnings may be withdrawn. Purchased or granted AI credits are never cash.",13,FG));
+  section(l,"PAYOUT OPTIONS");
+  for(String[] row:new String[][]{{"UAE bank account • IBAN","Provider onboarding, KYC and payout verification required."},{"Debit card","Only if an approved payout provider supports eligible UAE cards."},{"Credit card","Purchases and eligible original-payment refunds only; not cash withdrawals."}}){LinearLayout tile=premiumCard(l);tile.addView(smallLabel(row[0],15,FG));tile.addView(smallLabel(row[1],12,SOFT));}
+  Button withdraw=accountButton(l,"Request withdrawal • Not activated",true,()->{});withdraw.setEnabled(false);
+  final android.app.Dialog[] d=new android.app.Dialog[1];accountButton(l,"Back to wallet",false,()->{d[0].dismiss();summary();});d[0]=premiumPage(l);
+ }
+ private void creditHistory(){
+  if(!alive())return;LinearLayout l=pageColumn();heading(l,"Credit history","Purchases, grants, generation usage and refunds");TextView state=smallLabel("Loading verified transactions…",12,SOFT);l.addView(state);
+  final android.app.Dialog[] d=new android.app.Dialog[1];accountButton(l,"Back to wallet",false,()->{d[0].dismiss();summary();});d[0]=premiumPage(l);
+  worker.execute(()->{try{JSONObject result=api("/v1/payments/ledger",null);host.runOnUiThread(()->{if(!alive()||!d[0].isShowing())return;JSONArray rows=result.optJSONArray("transactions");state.setText(rows==null||rows.length()==0?"No transactions yet.":"Latest transactions");if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject tx=rows.optJSONObject(i);if(tx==null)continue;LinearLayout card=premiumCard(l);long n=tx.optLong("amount");card.addView(smallLabel(tx.optString("kind")+" • "+(n>0?"+":"")+n+" credits",15,GOLD));card.addView(smallLabel(tx.optString("created_at"),11,SOFT));}});}
+   catch(Exception e){host.runOnUiThread(()->{if(alive()&&d[0].isShowing())state.setText("IMPLEMENTATION REQUIRED • Transaction service is not deployed or unavailable.");});}});
+ }
 
 }
