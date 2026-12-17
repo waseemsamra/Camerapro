@@ -311,13 +311,26 @@ final class WardrobeStudio {
 
  private void socialAccounts(){
   if(!alive())return;LinearLayout l=pageColumn();heading(l,"Connected social accounts","Manage permission to publish to your social profiles.");space(l,14);
-  LinearLayout intro=premiumCard(l);intro.addView(smallLabel("YOUR ACCOUNT, YOUR CONTROL",12,GOLD));intro.addView(smallLabel("Normal photo sharing opens the installed social app and does not require a ProLens account connection. Direct publishing will require official authorization.",13,FG));intro.addView(smallLabel("Never enter a social media password or access token into ProLens.",12,SOFT));
-  for(String[] platform:new String[][]{{"Instagram","Creator or business account • Meta authorization required"},{"TikTok","Login Kit and Content Posting API • Approval required"},{"Facebook","Eligible Facebook Page • Meta authorization required"}}){
-   LinearLayout card=premiumCard(l);card.addView(smallLabel(platform[0],18,GOLD));card.addView(smallLabel(platform[1],13,FG));card.addView(smallLabel("IMPLEMENTATION REQUIRED • Direct account linking is not enabled",11,SOFT));
-   Button connect=accountButton(card,"Connect "+platform[0],false,()->{});connect.setEnabled(false);
-  }
-  LinearLayout privacy=premiumCard(l);privacy.addView(smallLabel("Privacy and permissions",15,FG));privacy.addView(smallLabel("Future connections will display the verified account, granted permissions and connection status, with an option to disconnect. No automatic publishing without your explicit approval.",12,SOFT));
-  final android.app.Dialog[] d=new android.app.Dialog[1];accountButton(l,"Back to profile",true,()->{d[0].dismiss();accountHome();});d[0]=premiumPage(l);
+  LinearLayout intro=premiumCard(l);intro.addView(smallLabel("YOUR ACCOUNT, YOUR CONTROL",12,GOLD));intro.addView(smallLabel("Connect through the official platform login. Normal sharing stays available. Direct publishing is not enabled.",13,FG));intro.addView(smallLabel("Never enter your social media password or access token into ProLens.",12,SOFT));
+  String[] ids={"instagram","tiktok","facebook"}, names={"Instagram","TikTok","Facebook"};TextView[] states=new TextView[3];Button[] actions=new Button[3];final android.app.Dialog[] d=new android.app.Dialog[1];
+  for(int i=0;i<ids.length;i++){LinearLayout card=premiumCard(l);card.addView(smallLabel(names[i],18,GOLD));states[i]=smallLabel("Checking integration…",12,SOFT);card.addView(states[i]);actions[i]=accountButton(card,"Connect "+names[i],false,()->{});actions[i].setEnabled(false);}
+  accountButton(l,"Refresh connections",false,()->{d[0].dismiss();socialAccounts();});
+  accountButton(l,"Back to profile",true,()->{d[0].dismiss();accountHome();});d[0]=premiumPage(l);
+  worker.execute(()->{try{JSONObject res=api("/v1/social/status",null);JSONArray rows=res.optJSONArray("accounts");host.runOnUiThread(()->{if(!alive()||!d[0].isShowing())return;
+   for(int i=0;i<ids.length;i++){final int index=i;JSONObject row=null;if(rows!=null)for(int j=0;j<rows.length();j++){JSONObject candidate=rows.optJSONObject(j);if(candidate!=null&&ids[i].equals(candidate.optString("provider"))){row=candidate;break;}}
+    boolean enabled=row!=null&&row.optBoolean("available"),connected=enabled&&row.optBoolean("connected");states[i].setText(!enabled?"IMPLEMENTATION REQUIRED • provider configuration":connected?row.optString("display_name")+" • Connected (publishing disabled)\nToken expiry: "+row.optString("expires_at"):"Not connected • staging authorization only");
+    actions[i].setText((connected?"Disconnect ":"Connect ")+names[i]);actions[i].setEnabled(enabled);
+    actions[i].setOnClickListener(v->{if(connected)new AlertDialog.Builder(host).setTitle("Disconnect "+names[index]+"?").setMessage("Remove ProLens authorization for this account.").setNegativeButton("Cancel",null).setPositiveButton("Disconnect",(x,k)->socialAction(ids[index],true,states[index],actions[index],d[0])).show();else socialAction(ids[index],false,states[index],actions[index],d[0]);});
+   }
+  });}catch(Exception e){host.runOnUiThread(()->{if(alive()&&d[0].isShowing())for(TextView state:states)state.setText("IMPLEMENTATION REQUIRED • Social backend unavailable");});}});
+ }
+ private void socialAction(String provider,boolean disconnect,TextView state,Button button,android.app.Dialog dialog){
+  button.setEnabled(false);state.setText(disconnect?"Revoking authorization…":"Preparing official authorization…");
+  worker.execute(()->{try{JSONObject r=api(disconnect?"/v1/social/disconnect":"/v1/social/start",new JSONObject().put("provider",provider));host.runOnUiThread(()->{if(!alive()||!dialog.isShowing())return;
+   if(disconnect&&r.optBoolean("disconnected")){dialog.dismiss();socialAccounts();return;}
+   Uri url=Uri.parse(r.optString("authorization_url"));if(!disconnect&&"https".equals(url.getScheme())&&"www.tiktok.com".equals(url.getHost())&&"/v2/auth/authorize/".equals(url.getPath())){try{host.startActivity(new Intent(Intent.ACTION_VIEW,url));state.setText("Complete the official login, then return and refresh.");}catch(Exception e){state.setText("Unable to open browser.");}}else state.setText("Authorization not confirmed.");
+   button.setEnabled(true);
+  });}catch(Exception e){host.runOnUiThread(()->{if(alive()&&dialog.isShowing()){state.setText("Not completed. Check provider configuration or revoke access in platform settings.");button.setEnabled(true);}});}});
  }
 
  private void marketPicker(String endpoint,String title,String labelKey,EditText destination){
