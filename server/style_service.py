@@ -6,6 +6,7 @@ PROLENS_MAX_EDITS (default 5 per server lifetime), PROLENS_IMAGE_MODEL.
 No uploaded images or results are written to disk by this process.
 """
 import wardrobe_api
+import payment_api
 import base64
 import binascii
 import hmac
@@ -65,6 +66,7 @@ class Handler(BaseHTTPRequestHandler):
         self.connection.settimeout(20)
 
     def do_GET(self):
+        if payment_api.handle(self): return
         if wardrobe_api.handle(self): return
         if self.path == "/health":
             return self.reply(200, {"status": "ok", "service": "prolens-ai", "version": "1", "ai_enabled": ENABLED})
@@ -75,6 +77,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(404, {"error": "Not found"})
 
     def do_POST(self):
+        if payment_api.handle(self): return
         if wardrobe_api.handle(self): return
         global used
         if self.path != "/v1/style":
