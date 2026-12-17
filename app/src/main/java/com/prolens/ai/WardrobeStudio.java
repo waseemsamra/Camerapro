@@ -272,14 +272,16 @@ final class WardrobeStudio {
   Button shop=accountButton(l,"Browse outfits",false,()->{d[0].dismiss();marketListings();});
   Button sell=accountButton(l,"Set outfit price",false,()->{d[0].dismiss();marketPrice();});
   transfer.setEnabled(false);shop.setEnabled(false);sell.setEnabled(false);
+  accountButton(l,"Marketplace transaction history",false,()->{d[0].dismiss();marketHistory();});
   accountButton(l,"Back to wallet",false,()->{d[0].dismiss();summary();});d[0]=premiumPage(l);
   worker.execute(()->{try{JSONObject j=api("/v1/market/config",null);host.runOnUiThread(()->{if(!alive()||!d[0].isShowing())return;boolean enabled=j.optBoolean("enabled")&&"staging_test_only".equals(j.optString("mode"));status.setText(enabled?"Staging only • Your test user ID: "+j.optString("user_id"):"IMPLEMENTATION REQUIRED • Marketplace staging not activated.");transfer.setEnabled(enabled);shop.setEnabled(enabled);sell.setEnabled(enabled);});}catch(Exception e){host.runOnUiThread(()->{if(alive()&&d[0].isShowing())status.setText("IMPLEMENTATION REQUIRED • Marketplace backend unavailable.");});}});
  }
  private void marketTransfer(){
   LinearLayout l=pageColumn();heading(l,"Send credits","Authorized test accounts only");space(l,12);
-  EditText recipient=field(l,"RECIPIENT TEST USER ID","UUID",android.text.InputType.TYPE_CLASS_TEXT);
+  EditText recipient=field(l,"RECIPIENT TEST USER ID","Choose test account",android.text.InputType.TYPE_CLASS_TEXT);recipient.setFocusable(false);
   EditText units=field(l,"CREDITS","100",android.text.InputType.TYPE_CLASS_NUMBER);TextView status=smallLabel("",12,GOLD);l.addView(status);
   final android.app.Dialog[] d=new android.app.Dialog[1];final String[] request={java.util.UUID.randomUUID().toString()};
+  accountButton(l,"Choose recipient",false,()->marketPicker("/v1/market/recipients","Choose test recipient","label",recipient));
   Button send=accountButton(l,"Review transfer",true,()->{
    try{String id=java.util.UUID.fromString(recipient.getText().toString().trim()).toString();int n=Integer.parseInt(units.getText().toString());if(n<1||n>100000)throw new IllegalArgumentException();
     new AlertDialog.Builder(host).setTitle("Confirm test transfer").setMessage("Send "+n+" non-cash credits to "+id+"?").setNegativeButton("Cancel",null).setPositiveButton("Send",(x,k)->{
@@ -290,7 +292,7 @@ final class WardrobeStudio {
  }
  private void marketPrice(){
   LinearLayout l=pageColumn();heading(l,"Set outfit price","Only your approved clothing references can be listed.");space(l,12);
-  EditText outfit=field(l,"APPROVED OUTFIT ID","UUID",android.text.InputType.TYPE_CLASS_TEXT);
+  EditText outfit=field(l,"APPROVED OUTFIT ID","Choose your approved outfit",android.text.InputType.TYPE_CLASS_TEXT);outfit.setFocusable(false);accountButton(l,"Choose outfit",false,()->marketPicker("/v1/market/my-outfits","Choose approved outfit","name",outfit));
   EditText units=field(l,"PRICE IN CREDITS","100",android.text.InputType.TYPE_CLASS_NUMBER);
   CheckBox active=new CheckBox(host);active.setText("Listing active");active.setTextColor(FG);active.setChecked(true);l.addView(active);
   TextView status=smallLabel("",12,GOLD);l.addView(status);final android.app.Dialog[] d=new android.app.Dialog[1];
@@ -316,6 +318,21 @@ final class WardrobeStudio {
   }
   LinearLayout privacy=premiumCard(l);privacy.addView(smallLabel("Privacy and permissions",15,FG));privacy.addView(smallLabel("Future connections will display the verified account, granted permissions and connection status, with an option to disconnect. No automatic publishing without your explicit approval.",12,SOFT));
   final android.app.Dialog[] d=new android.app.Dialog[1];accountButton(l,"Back to profile",true,()->{d[0].dismiss();accountHome();});d[0]=premiumPage(l);
+ }
+
+ private void marketPicker(String endpoint,String title,String labelKey,EditText destination){
+  worker.execute(()->{try{JSONObject result=api(endpoint,null);JSONArray items=result.optJSONArray("items");host.runOnUiThread(()->{if(!alive()||!destination.isAttachedToWindow()||!destination.isEnabled())return;
+   if(items==null||items.length()==0){new AlertDialog.Builder(host).setTitle(title).setMessage("No eligible items available.").setPositiveButton("OK",null).show();return;}
+   java.util.ArrayList<String> names=new java.util.ArrayList<>(),ids=new java.util.ArrayList<>();
+   for(int i=0;i<items.length();i++){JSONObject item=items.optJSONObject(i);if(item!=null&&!item.optString("id").isEmpty()){names.add(item.optString(labelKey,item.optString("id")));ids.add(item.optString("id"));}}
+   new AlertDialog.Builder(host).setTitle(title).setItems(names.toArray(new String[0]),(d,which)->{destination.setText(ids.get(which));destination.setContentDescription(names.get(which));}).setNegativeButton("Cancel",null).show();
+  });}catch(Exception e){host.runOnUiThread(()->{if(alive()&&destination.isAttachedToWindow())Toast.makeText(host,"No eligible choices: verify staging setup.",Toast.LENGTH_LONG).show();});}});
+ }
+ private void marketHistory(){
+  LinearLayout l=pageColumn();heading(l,"Marketplace history","Transfers and digital outfit purchases");TextView state=smallLabel("Loading transactions…",12,GOLD);l.addView(state);final android.app.Dialog[] d=new android.app.Dialog[1];accountButton(l,"Back",false,()->{d[0].dismiss();marketHome();});d[0]=premiumPage(l);
+  worker.execute(()->{try{JSONObject config=api("/v1/market/config",null),result=api("/v1/market/history",null);String uid=config.optString("user_id");JSONArray rows=result.optJSONArray("events");host.runOnUiThread(()->{if(!alive()||!d[0].isShowing())return;state.setText(rows==null||rows.length()==0?"No marketplace transactions yet.":"Latest marketplace transactions");
+   if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject event=rows.optJSONObject(i);if(event==null)continue;boolean outgoing=uid.equals(event.optString("sender_id"));LinearLayout card=premiumCard(l);card.addView(smallLabel(event.optString("kind").equals("transfer")?(outgoing?"Credits sent":"Credits received"):(outgoing?"Outfit license purchased":"Outfit license sold"),15,FG));card.addView(smallLabel((outgoing?"−":"+")+event.optLong("amount")+" credits",16,GOLD));card.addView(smallLabel(event.optString("created_at"),11,SOFT));}
+  });}catch(Exception e){host.runOnUiThread(()->{if(alive()&&d[0].isShowing())state.setText("Marketplace history unavailable. Check staging configuration.");});}});
  }
 
 }
