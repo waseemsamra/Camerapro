@@ -37,7 +37,7 @@ final class WardrobeStudio {
  private String pendingId,pendingName;
  private int offset=0;
  private String filter="All";
- private AlertDialog catalog;
+ private android.app.Dialog catalog;
  private interface Work {Object run()throws Exception;}
  private interface Done {void run(Object value);}
  private static final class ApiError extends IOException { final int status; ApiError(int status,String message){super(message);this.status=status;} }
@@ -101,6 +101,28 @@ final class WardrobeStudio {
  private android.app.Dialog accountDialog(LinearLayout content){
   android.app.Dialog d=new android.app.Dialog(host);d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);ScrollView scroll=new ScrollView(host);scroll.setFillViewport(false);scroll.addView(content);d.setContentView(scroll);d.show();android.view.Window w=d.getWindow();if(w!=null){w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));w.setLayout(Math.min(host.getResources().getDisplayMetrics().widthPixels-dp(24),dp(420)),-2);w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.setDimAmount(.7f);}return d;
  }
+ private android.app.Dialog premiumPage(LinearLayout content){
+  android.app.Dialog d=new android.app.Dialog(host,android.R.style.Theme_Material_NoActionBar);
+  ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);scroll.addView(content,new ScrollView.LayoutParams(-1,-2));d.setContentView(scroll);d.show();
+  android.view.Window w=d.getWindow();if(w!=null){w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));w.setLayout(-1,-1);w.setStatusBarColor(BG);w.setNavigationBarColor(BG);w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
+  return d;
+ }
+ private LinearLayout pageColumn(){LinearLayout l=column();l.setPadding(dp(20),dp(20),dp(20),dp(24));l.setBackgroundColor(BG);return l;}
+ private LinearLayout premiumCard(LinearLayout parent){
+  LinearLayout card=new LinearLayout(host);card.setOrientation(1);card.setPadding(dp(15),dp(14),dp(15),dp(14));card.setBackground(shape(CARD,0xff383a42,16));
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(10);parent.addView(card,lp);return card;
+ }
+ private void section(LinearLayout l,String s){TextView t=smallLabel(s,14,FG);t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);l.addView(t);space(l,5);}
+ private void featurePair(LinearLayout parent,String a,String sa,Runnable ac,String b,String sb,Runnable bc){
+  LinearLayout row=new LinearLayout(host);row.setOrientation(0);parent.addView(row,new LinearLayout.LayoutParams(-1,-2));
+  featureTile(row,a,sa,ac);featureTile(row,b,sb,bc);space(parent,8);
+ }
+ private void featureTile(LinearLayout row,String title,String sub,Runnable click){
+  LinearLayout tile=new LinearLayout(host);tile.setOrientation(1);tile.setPadding(dp(12),dp(13),dp(12),dp(13));tile.setMinimumHeight(dp(104));tile.setGravity(android.view.Gravity.CENTER_VERTICAL);
+  tile.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x35ffffff),shape(CARD,0xff383a42,14),null));
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);row.addView(tile,lp);tile.addView(smallLabel(title,15,GOLD));tile.addView(smallLabel(sub,12,SOFT));tile.setFocusable(true);tile.setContentDescription(title+", "+sub);tile.setOnClickListener(v->click.run());
+ }
+ private void creditCard(LinearLayout l,JSONObject j){LinearLayout card=premiumCard(l);card.setBackground(shape(0xff28231b,0xff695638,18));card.addView(smallLabel("AVAILABLE AI CREDITS",11,GOLD));TextView balance=smallLabel(j.has("credits")&&!j.isNull("credits")?String.format(java.util.Locale.US,"%,d",j.optLong("credits")):"Unavailable",32,GOLD);balance.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);card.addView(balance);card.addView(smallLabel("Membership: "+(j.isNull("paid_until")?"Not active":j.optString("paid_until")),12,FG));}
  void openAccount(){if(!alive()||running)return;accountEntry=true;async("Opening account…",()->{load();return !refresh.isEmpty();},v->{if((Boolean)v)accountHome();else login();});}
  private boolean startupShown=false;
  void promptSignInOnLaunch(Runnable ready){if(!alive()||startupShown)return;startupShown=true;welcomeAnimation(()->{worker.execute(()->{load();boolean missing=refresh.isEmpty();host.runOnUiThread(()->{if(!alive())return;ready.run();if(missing&&!running){accountEntry=true;login();}});});});}
@@ -131,25 +153,25 @@ final class WardrobeStudio {
   new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{if(d.isShowing())d.dismiss();if(alive())next.run();},1150);
  }
  private String displayEmail(){try{String[] parts=access.split("\\.");JSONObject claims=new JSONObject(new String(Base64.decode(parts[1],Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING),StandardCharsets.UTF_8));return claims.optString("email","Signed-in account");}catch(Exception e){return "Signed-in account";}}
- private void accountHome(){async("Loading your account…",()->api("/v1/account/summary",null),res->{JSONObject j=(JSONObject)res;LinearLayout l=accountColumn();heading(l,"My account",displayEmail());space(l,10);
-  LinearLayout wallet=new LinearLayout(host);wallet.setOrientation(1);wallet.setPadding(dp(14),dp(12),dp(14),dp(12));wallet.setBackground(shape(CARD,0xff383a42,14));l.addView(wallet);wallet.addView(smallLabel("AI CREDIT BALANCE",10,SOFT));wallet.addView(smallLabel(j.has("credits")?String.valueOf(j.optLong("credits")):"Unavailable",22,GOLD));wallet.addView(smallLabel("Membership: "+(j.isNull("paid_until")?"Not active":j.optString("paid_until")),12,FG));
-  space(l,8);final android.app.Dialog[] holder=new android.app.Dialog[1];
-  accountButton(l,"Clothing library",true,()->{holder[0].dismiss();accountEntry=false;showMenu();});
-  accountButton(l,"Wallet & generation history",false,()->{holder[0].dismiss();summary();});
-  accountButton(l,"Refresh account",false,()->{holder[0].dismiss();accountHome();});
-  accountButton(l,"Sign out",false,()->{holder[0].dismiss();async("Signing out…",()->{try{api("/v1/account/logout",new JSONObject());}catch(Exception ignored){}finally{forget();}return true;},v->login());});
-  accountButton(l,"Back to camera",false,()->holder[0].dismiss());holder[0]=accountDialog(l);
+ private void accountHome(){async("Loading your account…",()->api("/v1/account/summary",null),res->{JSONObject j=(JSONObject)res;LinearLayout l=pageColumn();heading(l,"Your creative workspace",displayEmail());space(l,16);creditCard(l,j);
+  section(l,"YOUR STUDIO");final android.app.Dialog[] holder=new android.app.Dialog[1];
+  featurePair(l,"Pro Camera","Capture your next creation",()->holder[0].dismiss(),"My wardrobe","Private & premium outfits",()->{holder[0].dismiss();accountEntry=false;showMenu();});
+  featurePair(l,"Wallet & history","Credits and recent activity",()->{holder[0].dismiss();summary();},"Refresh account","Update your membership",()->{holder[0].dismiss();accountHome();});
+  section(l,"RECENT CREATIONS");JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("Your creations will appear here",14,FG));empty.addView(smallLabel("Explore the wardrobe to create your first outfit.",12,SOFT));}else for(int i=0;i<Math.min(3,history.length());i++){JSONObject g=history.optJSONObject(i);if(g!=null){LinearLayout card=premiumCard(l);card.addView(smallLabel(g.optString("outfit_name","Outfit"),15,FG));card.addView(smallLabel(g.optString("status")+"  •  "+g.optString("created_at"),11,SOFT));}}
+  section(l,"ACCOUNT");accountButton(l,"Sign out",false,()->{holder[0].dismiss();async("Signing out…",()->{try{api("/v1/account/logout",new JSONObject());}catch(Exception ignored){}finally{forget();}return true;},v->login());});
+  accountButton(l,"Back to camera",true,()->holder[0].dismiss());holder[0]=premiumPage(l);
  });}
  private void showMenu(){
   if(!alive()||running)return;if(access.isEmpty()&&refresh.isEmpty()){login();return;}
-  String[] options={"My clothes","Shared premium catalog","Add from gallery","Save last camera photo as clothing","Wallet & generation history","Sign out"};
-  new AlertDialog.Builder(host).setTitle("Clothing library").setItems(options,(d,i)->{
-   if(i==0||i==1){shared=i==1;offset=0;filter="All";loadCatalog();}
-   else if(i==2)pick(PICK_GARMENT);
-   else if(i==3){Uri last=host.wardrobeLastPhoto();if(last==null)note("No camera photo","Capture a garment first, then open the clothing library.",this::showMenu);else add(last);}
-   else if(i==4)summary();
-   else async("Signing out…",()->{try{api("/v1/account/logout",new JSONObject());}finally{forget();}return true;},v->login());
-  }).setNegativeButton("Close",null).show();
+  LinearLayout l=pageColumn();heading(l,"Fashion studio","Your private and premium clothing collections.");space(l,16);final android.app.Dialog[] d=new android.app.Dialog[1];
+  featurePair(l,"My clothes","Your private collection",()->{d[0].dismiss();shared=false;offset=0;filter="All";loadCatalog();},"Premium catalog","Explore shared outfits",()->{d[0].dismiss();shared=true;offset=0;filter="All";loadCatalog();});
+  section(l,"ADD TO YOUR LIBRARY");
+  accountButton(l,"+ Add from gallery",true,()->{d[0].dismiss();pick(PICK_GARMENT);});
+  accountButton(l,"Save last camera photo",false,()->{d[0].dismiss();Uri last=host.wardrobeLastPhoto();if(last==null)note("No camera photo","Capture a garment first, then open the clothing library.",this::showMenu);else add(last);});
+  section(l,"YOUR ACCOUNT");accountButton(l,"Wallet & generation history",false,()->{d[0].dismiss();summary();});
+  accountButton(l,"My dashboard",false,()->{d[0].dismiss();accountEntry=true;accountHome();});
+  accountButton(l,"Sign out",false,()->{d[0].dismiss();async("Signing out…",()->{try{api("/v1/account/logout",new JSONObject());}finally{forget();}return true;},v->login());});
+  accountButton(l,"Back to camera",false,()->d[0].dismiss());d[0]=premiumPage(l);
  }
  private void pick(int request){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);host.startActivityForResult(i,request);}
  void onPicked(int request,Uri uri){if(uri==null){pendingId=null;return;}if(request==PICK_GARMENT)add(uri);else if(request==PICK_PORTRAIT&&pendingId!=null){portrait=uri;confirmTry();}}
@@ -165,24 +187,27 @@ final class WardrobeStudio {
  }
  private void loadCatalog(){async("Loading clothing catalog…",()->api("/v1/wardrobe/list",new JSONObject().put("category",filter).put("shared",shared).put("offset",offset)),res->renderCatalog((JSONObject)res));}
  private void renderCatalog(JSONObject result){
-  if(!alive())return;LinearLayout layout=column();String[] categories=new String[CATS.length+1];categories[0]="All";System.arraycopy(CATS,0,categories,1,CATS.length);
+  if(!alive())return;LinearLayout layout=pageColumn();heading(layout,shared?"Premium clothing catalog":"My wardrobe",shared?"Explore approved shared outfits.":"Your private fashion collection.");space(layout,10);String[] categories=new String[CATS.length+1];categories[0]="All";System.arraycopy(CATS,0,categories,1,CATS.length);
   Spinner select=new Spinner(host);select.setAdapter(new ArrayAdapter<>(host,android.R.layout.simple_spinner_dropdown_item,categories));select.setSelection(Math.max(0,java.util.Arrays.asList(categories).indexOf(filter)));layout.addView(select);
-  action(layout,"Apply category",()->{filter=String.valueOf(select.getSelectedItem());offset=0;catalog.dismiss();loadCatalog();});
-  JSONArray items=result.optJSONArray("items");if(items==null||items.length()==0)layout.addView(text("No matching outfits.",15));
+  accountButton(layout,"Apply category",false,()->{filter=String.valueOf(select.getSelectedItem());offset=0;catalog.dismiss();loadCatalog();});
+  JSONArray items=result.optJSONArray("items");if(items==null||items.length()==0){LinearLayout empty=premiumCard(layout);empty.addView(smallLabel("No matching outfits",15,FG));empty.addView(smallLabel("Choose another category or add a garment.",12,SOFT));}
   final java.util.ArrayList<ImageView> images=new java.util.ArrayList<>();final java.util.ArrayList<String> links=new java.util.ArrayList<>();
+  LinearLayout gridRow=null;int shown=0;
   if(items!=null)for(int i=0;i<items.length();i++){
    JSONObject item=items.optJSONObject(i);if(item==null)continue;String id=item.optString("id"),name=item.optString("name");
-   LinearLayout row=new LinearLayout(host);row.setGravity(android.view.Gravity.CENTER_VERTICAL);row.setPadding(0,dp(5),0,dp(5));layout.addView(row);
-   ImageView img=new ImageView(host);img.setScaleType(ImageView.ScaleType.CENTER_CROP);img.setContentDescription(name);row.addView(img,new LinearLayout.LayoutParams(dp(78),dp(100)));images.add(img);links.add(item.optString("image_url"));
-   LinearLayout details=new LinearLayout(host);details.setOrientation(1);details.setPadding(dp(8),0,0,0);row.addView(details,new LinearLayout.LayoutParams(0,-2,1));details.addView(text(name,16));details.addView(text(item.optString("category")+(item.optBoolean("approved")?" • Shared":item.optBoolean("sharing_requested")?" • Pending review":" • Private"),12));
-   action(details,"Try on",()->{catalog.dismiss();pendingId=id;pendingName=name;choosePortrait();});
-   if(!shared)action(details,"Delete",()->new AlertDialog.Builder(host).setTitle("Delete "+name+"?").setMessage("This removes the clothing reference from your account and the shared catalog.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,k)->{catalog.dismiss();async("Deleting outfit…",()->api("/v1/wardrobe/delete",new JSONObject().put("id",id)),res->{offset=0;loadCatalog();});}).show());
+   if(shown%2==0){gridRow=new LinearLayout(host);gridRow.setOrientation(0);layout.addView(gridRow,new LinearLayout.LayoutParams(-1,-2));}
+   LinearLayout row=new LinearLayout(host);row.setOrientation(1);row.setPadding(dp(8),dp(8),dp(8),dp(8));row.setBackground(shape(CARD,0xff383a42,14));LinearLayout.LayoutParams cardLp=new LinearLayout.LayoutParams(0,-2,1);cardLp.setMargins(dp(4),dp(5),dp(4),dp(5));gridRow.addView(row,cardLp);shown++;
+   ImageView img=new ImageView(host);img.setScaleType(ImageView.ScaleType.CENTER_CROP);img.setContentDescription(name);img.setBackground(shape(0xff292b31,0,10));img.setClipToOutline(true);row.addView(img,new LinearLayout.LayoutParams(-1,dp(152)));images.add(img);links.add(item.optString("image_url"));
+   LinearLayout details=new LinearLayout(host);details.setOrientation(1);details.setPadding(0,dp(6),0,0);row.addView(details,new LinearLayout.LayoutParams(-1,-2));details.addView(smallLabel(name,14,FG));details.addView(smallLabel(item.optString("category")+(item.optBoolean("approved")?" • Shared":item.optBoolean("sharing_requested")?" • Pending review":" • Private"),11,SOFT));
+   accountButton(details,"Try on",true,()->{catalog.dismiss();pendingId=id;pendingName=name;choosePortrait();});
+   if(!shared)accountButton(details,"Delete",false,()->new AlertDialog.Builder(host).setTitle("Delete "+name+"?").setMessage("This removes the clothing reference from your account and the shared catalog.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,k)->{catalog.dismiss();async("Deleting outfit…",()->api("/v1/wardrobe/delete",new JSONObject().put("id",id)),res->{offset=0;loadCatalog();});}).show());
   }
-  if(offset>0)action(layout,"Previous page",()->{offset=Math.max(0,offset-24);catalog.dismiss();loadCatalog();});
-  if(!result.isNull("next_offset"))action(layout,"Next page",()->{offset=result.optInt("next_offset");catalog.dismiss();loadCatalog();});
-  ScrollView scroll=new ScrollView(host);scroll.addView(layout);
-  catalog=new AlertDialog.Builder(host).setTitle(shared?"Premium clothing catalog":"My clothes").setView(scroll).setPositiveButton("Back",(d,k)->showMenu()).create();catalog.show();
-  final AlertDialog current=catalog;
+  if(shown%2==1&&gridRow!=null)gridRow.addView(new View(host),new LinearLayout.LayoutParams(0,1,1));
+  if(offset>0)accountButton(layout,"Previous page",false,()->{offset=Math.max(0,offset-24);catalog.dismiss();loadCatalog();});
+  if(!result.isNull("next_offset"))accountButton(layout,"Next page",false,()->{offset=result.optInt("next_offset");catalog.dismiss();loadCatalog();});
+  accountButton(layout,"Back to fashion studio",false,()->{catalog.dismiss();showMenu();});
+  catalog=premiumPage(layout);
+  final android.app.Dialog current=catalog;
   worker.execute(()->{for(int i=0;i<links.size();i++){if(!alive()||!current.isShowing())break;Bitmap bitmap=null;HttpURLConnection c=null;try{URL url=new URL(links.get(i));if(!"https".equals(url.getProtocol()))continue;c=(HttpURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(7000);c.setReadTimeout(7000);if(c.getResponseCode()!=200)continue;byte[] raw=read(c.getInputStream(),MAX_IMAGE);BitmapFactory.Options b=new BitmapFactory.Options();b.inSampleSize=4;bitmap=BitmapFactory.decodeByteArray(raw,0,raw.length,b);}catch(Exception|OutOfMemoryError ignored){}finally{if(c!=null)c.disconnect();}final Bitmap ready=bitmap;final ImageView target=images.get(i);host.runOnUiThread(()->{if(ready==null)return;if(alive()&&current.isShowing())target.setImageBitmap(ready);else ready.recycle();});}});
  }
  private void choosePortrait(){
@@ -195,5 +220,10 @@ final class WardrobeStudio {
    JSONObject j=api("/v1/wardrobe/try-on",new JSONObject().put("id",id).put("image",encode(source)));if(!j.optBoolean("generated"))throw new IOException("Generation not confirmed");byte[] pixels=Base64.decode(j.getString("image"),Base64.DEFAULT);BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(pixels,0,pixels.length,bounds);if(bounds.outWidth<=0||bounds.outHeight<=0||(long)bounds.outWidth*bounds.outHeight>10000000)throw new IOException("Invalid result dimensions");Bitmap b=BitmapFactory.decodeByteArray(pixels,0,pixels.length);if(b==null)throw new IOException("Invalid image result");try{return PhotoStudio.save(host.getApplicationContext(),b,"ProLens_Wardrobe");}finally{b.recycle();}
   },result->host.wardrobeResult(source,(Uri)result,name));}).show();
  }
- private void summary(){async("Loading your account…",()->api("/v1/account/summary",null),res->{JSONObject j=(JSONObject)res;LinearLayout l=column();l.addView(text("Available AI credits: "+j.optLong("credits"),22));l.addView(text("Paid membership until: "+(j.isNull("paid_until")?"Not active":j.optString("paid_until")),14));l.addView(text("Recent outfit generations",18));JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0)l.addView(text("No generations yet.",14));else for(int i=0;i<history.length();i++){JSONObject g=history.optJSONObject(i);if(g!=null)l.addView(text(g.optString("outfit_name")+" • "+g.optString("status")+" • "+g.optInt("credits")+" credits\n"+g.optString("created_at"),13));}ScrollView scroll=new ScrollView(host);scroll.addView(l);new AlertDialog.Builder(host).setTitle("Wallet & history").setView(scroll).setPositiveButton("Back",(d,k)->{if(accountEntry)accountHome();else showMenu();}).show();});}
+ private void summary(){async("Loading your account…",()->api("/v1/account/summary",null),res->{JSONObject j=(JSONObject)res;LinearLayout l=pageColumn();heading(l,"My wallet","Manage your AI credits and membership.");space(l,14);creditCard(l,j);
+  section(l,"GENERATION HISTORY");JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("No generations yet",15,FG));empty.addView(smallLabel("Your outfit generation activity will appear here.",12,SOFT));}
+  else for(int i=0;i<history.length();i++){JSONObject g=history.optJSONObject(i);if(g!=null){LinearLayout card=premiumCard(l);card.addView(smallLabel(g.optString("outfit_name","Outfit generation"),15,FG));card.addView(smallLabel(g.optString("status")+"  •  "+g.optInt("credits")+" credits",13,GOLD));card.addView(smallLabel(g.optString("created_at"),11,SOFT));}}
+  final android.app.Dialog[] d=new android.app.Dialog[1];accountButton(l,"Back",true,()->{d[0].dismiss();if(accountEntry)accountHome();else showMenu();});d[0]=premiumPage(l);
+ });}
+
 }
