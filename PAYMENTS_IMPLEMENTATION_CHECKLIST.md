@@ -1,5 +1,5 @@
 # ProLens AI — Payments & Wallet master checklist
-Status recorded: 2026-12-17. Working branch: payment-foundation-v1.
+Status recorded: 2026-12-17. Working branch: marketplace-foundation-v1.
 Do not enable real charges or payouts from this branch. Test wallet credits are not cash.
 
 ## Source implementation
@@ -11,7 +11,8 @@ Do not enable real charges or payouts from this branch. Test wallet credits are 
 - [x] Atomic credit grant and transaction insert keyed by SHA-256 purchase token; consume only after grant.
 - [x] Separate creator earnings table foundation; payout endpoint deliberately returns unavailable.
 - [x] Test-only flag, tester allowlist, separate staging project requirement and production database block.
-- [ ] Verify Android compilation, actual Google Play license testing and Supabase concurrency behavior.
+- [x] Build 151.1 compiled successfully, including the original payment backend unit tests.
+- [ ] Verify latest build, actual Google Play license testing and Supabase concurrency behavior.
 - [ ] Add automated database integration tests and payment reconciliation / retry operations.
 
 ## IMPLEMENTATION REQUIRED — Google Play Console and Railway
@@ -83,3 +84,14 @@ Do not enable real charges or payouts from this branch. Test wallet credits are 
 - [ ] IMPLEMENTATION REQUIRED: show verified username/Page, scopes and expiry in profile, connect/reconnect/disconnect controls, consent and account selection.
 - [ ] IMPLEMENTATION REQUIRED: explicit post preview, caption, target, privacy selection and confirmation; handle AI-content disclosures per platform rules. Temporary media hosting on verified domain, limited retention, provider status polling, no duplicate posts, no silent publishing.
 - [ ] IMPLEMENTATION REQUIRED: test OAuth cancellation, state replay, wrong user, token expiry, revoked access, multiple accounts, app review restrictions, upload failure and platform-specific format eligibility. Personal Facebook timelines and ineligible Instagram accounts use ordinary share flow.
+
+## Follow-up implementation — marketplace usability and TikTok authorization
+- [x] Source: allowlisted test recipient chooser, approved outfit picker, separate marketplace transaction history.
+- [x] Source: staging SQL generation gate checks paid outfit licenses; delisting does not invalidate a purchased license, subject to membership and outfit approval. Apply after marketplace foundation, before enabling staging marketplace. Not applied to production.
+- [x] Source: TikTok official web OAuth basic-profile consent flow, one-time hashed state, expiry, encrypted server-only tokens, account status and explicit disconnect. Provider integration remains disabled by default. This does not authorize direct content publishing.
+- [x] Source: automated mocked tests for default disabled state, callback replay, secret redaction, recipient allowlist and rejected transfer; CI includes both test suites.
+- [ ] IMPLEMENTATION REQUIRED: dedicated staging Supabase project (only production camer­a­pro was found); apply base and staged migrations in dependency order (wardrobe, imagekit, payment foundation, marketplace foundation, marketplace license gate, social OAuth). Test all database operations and provider callbacks.
+- [ ] IMPLEMENTATION REQUIRED: TikTok developer app Web Login Kit, registered HTTPS callback /v1/social/callback/tiktok, explicit staging tester IDs, Fernet encryption key, Railway secrets and feature flag; test consent and revocation. Token refresh/rotation and provider deauthorization/account deletion lifecycle remain outstanding.
+- [ ] IMPLEMENTATION REQUIRED: Meta Instagram and Facebook authorization, page selection, TikTok publishing scope and audit, all direct publishing adapters, media storage and publication confirmation. Ordinary Android share remains available.
+- [ ] IMPLEMENTATION REQUIRED: production transfer restrictions, verified recipient handles, visual marketplace, durable request recovery, refunds and moderation, credit commission and separate real-money earnings model. Do not enable money operations before review.
+- [ ] IMPLEMENTATION REQUIRED: live billing, subscriptions, payout provider and merchant onboarding, chargeback reconciliation, finance admin and bank/debit payout implementation. No actual financial services have been activated.
