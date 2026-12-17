@@ -1,6 +1,7 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY style_service.py wardrobe_api.py ./
+COPY style_service.py wardrobe_api.py payment_api.py ./
+RUN pip install --no-cache-dir 'google-auth[requests]==2.40.3'
 ENV PYTHONUNBUFFERED=1
 RUN useradd --create-home --uid 10001 prolens
 USER prolens
