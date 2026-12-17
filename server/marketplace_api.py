@@ -28,6 +28,14 @@ def handle(h):
             if not 0<n<=16384:raise w.Problem(400,"Invalid request")
             d=json.loads(h.rfile.read(n))
             if not isinstance(d,dict):raise w.Problem(400,"Invalid request")
+        if path=="/v1/market/recipients" and h.command=="GET":
+            # Only explicitly allowlisted testers are visible; never enumerate real users.
+            ids=[ident(x.strip()) for x in os.getenv("PROLENS_MARKET_TEST_USER_IDS","").split(",") if x.strip()]
+            if len(ids)>100:raise w.Problem(503,"Tester list too large")
+            h.reply(200,{"items":[{"id":x,"label":"Test account "+x[:8]} for x in ids if x!=uid]});return True
+        if path=="/v1/market/my-outfits" and h.command=="GET":
+            rows=w.call("/rest/v1/clothing_library?select=id,name,category&owner_id=eq."+uid+"&approved=eq.true&rights_confirmed=eq.true&order=created_at.desc&limit=100",token)
+            h.reply(200,{"items":rows});return True
         if path=="/v1/market/listings" and h.command=="GET":
             rows=w.call("/rest/v1/prolens_market_listings?select=outfit_id,seller_id,price_credits,active,clothing_library(name,category)&active=eq.true&order=updated_at.desc&limit=50",token)
             h.reply(200,{"items":rows});return True
