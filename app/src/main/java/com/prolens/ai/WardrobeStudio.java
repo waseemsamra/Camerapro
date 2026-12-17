@@ -165,6 +165,7 @@ final class WardrobeStudio {
   if(!alive()||running)return;if(access.isEmpty()&&refresh.isEmpty()){login();return;}
   LinearLayout l=pageColumn();heading(l,"Fashion studio","Your private and premium clothing collections.");space(l,16);final android.app.Dialog[] d=new android.app.Dialog[1];
   featurePair(l,"My clothes","Your private collection",()->{d[0].dismiss();shared=false;offset=0;filter="All";loadCatalog();},"Premium catalog","Explore shared outfits",()->{d[0].dismiss();shared=true;offset=0;filter="All";loadCatalog();});
+  accountButton(l,"Creator marketplace",true,()->{d[0].dismiss();marketHome();});
   section(l,"ADD TO YOUR LIBRARY");
   accountButton(l,"+ Add from gallery",true,()->{d[0].dismiss();pick(PICK_GARMENT);});
   accountButton(l,"Save last camera photo",false,()->{d[0].dismiss();Uri last=host.wardrobeLastPhoto();if(last==null)note("No camera photo","Capture a garment first, then open the clothing library.",this::showMenu);else add(last);});
@@ -223,6 +224,7 @@ final class WardrobeStudio {
  private void summary(){async("Loading your account…",()->api("/v1/account/summary",null),res->{JSONObject j=(JSONObject)res;LinearLayout l=pageColumn();heading(l,"My wallet","Manage your AI credits and membership.");space(l,14);creditCard(l,j);
   final android.app.Dialog[] d=new android.app.Dialog[1];
   accountButton(l,"Purchase AI credits",true,()->{d[0].dismiss();purchasePage();});
+  accountButton(l,"Transfer credits & marketplace",false,()->{d[0].dismiss();marketHome();});
   section(l,"CREATOR EARNINGS");LinearLayout earnings=premiumCard(l);earnings.addView(smallLabel("Real-money earnings • Not activated",15,FG));earnings.addView(smallLabel("AI credits cannot be converted into cash. Creator earnings and withdrawal availability will be shown here after provider approval.",12,SOFT));
   accountButton(earnings,"Withdrawal options",false,()->{d[0].dismiss();withdrawalPage();});
   accountButton(l,"Credit transaction history",false,()->{d[0].dismiss();creditHistory();});
@@ -258,6 +260,50 @@ final class WardrobeStudio {
   final android.app.Dialog[] d=new android.app.Dialog[1];accountButton(l,"Back to wallet",false,()->{d[0].dismiss();summary();});d[0]=premiumPage(l);
   worker.execute(()->{try{JSONObject result=api("/v1/payments/ledger",null);host.runOnUiThread(()->{if(!alive()||!d[0].isShowing())return;JSONArray rows=result.optJSONArray("transactions");state.setText(rows==null||rows.length()==0?"No transactions yet.":"Latest transactions");if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject tx=rows.optJSONObject(i);if(tx==null)continue;LinearLayout card=premiumCard(l);long n=tx.optLong("amount");card.addView(smallLabel(tx.optString("kind")+" • "+(n>0?"+":"")+n+" credits",15,GOLD));card.addView(smallLabel(tx.optString("created_at"),11,SOFT));}});}
    catch(Exception e){host.runOnUiThread(()->{if(alive()&&d[0].isShowing())state.setText("IMPLEMENTATION REQUIRED • Transaction service is not deployed or unavailable.");});}});
+ }
+
+ private void marketHome(){
+  if(!alive())return;LinearLayout l=pageColumn();heading(l,"Creator marketplace","Trade digital fashion licenses and send in-app credits.");space(l,12);
+  TextView status=smallLabel("Checking marketplace availability…",13,GOLD);l.addView(status);
+  LinearLayout card=premiumCard(l);card.addView(smallLabel("TEST CREDITS ONLY",12,GOLD));card.addView(smallLabel("Digital outfit references, not physical clothing. No cash conversion. All live marketplace operations are disabled.",13,FG));
+  final android.app.Dialog[] d=new android.app.Dialog[1];
+  Button transfer=accountButton(l,"Send credits",true,()->{d[0].dismiss();marketTransfer();});
+  Button shop=accountButton(l,"Browse outfits",false,()->{d[0].dismiss();marketListings();});
+  Button sell=accountButton(l,"Set outfit price",false,()->{d[0].dismiss();marketPrice();});
+  transfer.setEnabled(false);shop.setEnabled(false);sell.setEnabled(false);
+  accountButton(l,"Back to wallet",false,()->{d[0].dismiss();summary();});d[0]=premiumPage(l);
+  worker.execute(()->{try{JSONObject j=api("/v1/market/config",null);host.runOnUiThread(()->{if(!alive()||!d[0].isShowing())return;boolean enabled=j.optBoolean("enabled")&&"staging_test_only".equals(j.optString("mode"));status.setText(enabled?"Staging only • Your test user ID: "+j.optString("user_id"):"IMPLEMENTATION REQUIRED • Marketplace staging not activated.");transfer.setEnabled(enabled);shop.setEnabled(enabled);sell.setEnabled(enabled);});}catch(Exception e){host.runOnUiThread(()->{if(alive()&&d[0].isShowing())status.setText("IMPLEMENTATION REQUIRED • Marketplace backend unavailable.");});}});
+ }
+ private void marketTransfer(){
+  LinearLayout l=pageColumn();heading(l,"Send credits","Authorized test accounts only");space(l,12);
+  EditText recipient=field(l,"RECIPIENT TEST USER ID","UUID",android.text.InputType.TYPE_CLASS_TEXT);
+  EditText units=field(l,"CREDITS","100",android.text.InputType.TYPE_CLASS_NUMBER);TextView status=smallLabel("",12,GOLD);l.addView(status);
+  final android.app.Dialog[] d=new android.app.Dialog[1];final String[] request={java.util.UUID.randomUUID().toString()};
+  Button send=accountButton(l,"Review transfer",true,()->{
+   try{String id=java.util.UUID.fromString(recipient.getText().toString().trim()).toString();int n=Integer.parseInt(units.getText().toString());if(n<1||n>100000)throw new IllegalArgumentException();
+    new AlertDialog.Builder(host).setTitle("Confirm test transfer").setMessage("Send "+n+" non-cash credits to "+id+"?").setNegativeButton("Cancel",null).setPositiveButton("Send",(x,k)->{
+     try{recipient.setEnabled(false);units.setEnabled(false);JSONObject body=new JSONObject().put("recipient_id",id).put("credits",n).put("request_id",request[0]);marketSubmit("/v1/market/transfer",body,status,d[0]);}catch(Exception e){status.setText("Invalid transfer.");}}).show();
+   }catch(Exception e){status.setText("Enter a valid recipient UUID and amount.");}
+  });
+  accountButton(l,"Back",false,()->{d[0].dismiss();marketHome();});d[0]=premiumPage(l);
+ }
+ private void marketPrice(){
+  LinearLayout l=pageColumn();heading(l,"Set outfit price","Only your approved clothing references can be listed.");space(l,12);
+  EditText outfit=field(l,"APPROVED OUTFIT ID","UUID",android.text.InputType.TYPE_CLASS_TEXT);
+  EditText units=field(l,"PRICE IN CREDITS","100",android.text.InputType.TYPE_CLASS_NUMBER);
+  CheckBox active=new CheckBox(host);active.setText("Listing active");active.setTextColor(FG);active.setChecked(true);l.addView(active);
+  TextView status=smallLabel("",12,GOLD);l.addView(status);final android.app.Dialog[] d=new android.app.Dialog[1];
+  accountButton(l,"Save test listing",true,()->{try{int n=Integer.parseInt(units.getText().toString());if(n<1||n>100000)throw new IllegalArgumentException();marketSubmit("/v1/market/price",new JSONObject().put("outfit_id",java.util.UUID.fromString(outfit.getText().toString().trim()).toString()).put("price_credits",n).put("active",active.isChecked()),status,d[0]);}catch(Exception e){status.setText("Enter a valid outfit UUID and price.");}});
+  accountButton(l,"Back",false,()->{d[0].dismiss();marketHome();});d[0]=premiumPage(l);
+ }
+ private void marketListings(){
+  LinearLayout l=pageColumn();heading(l,"Shop creator outfits","Test license purchases • No cash value");TextView status=smallLabel("Loading listings…",12,GOLD);l.addView(status);final android.app.Dialog[] d=new android.app.Dialog[1];
+  accountButton(l,"Back",false,()->{d[0].dismiss();marketHome();});d[0]=premiumPage(l);
+  worker.execute(()->{try{JSONObject result=api("/v1/market/listings",null);host.runOnUiThread(()->{if(!alive()||!d[0].isShowing())return;JSONArray rows=result.optJSONArray("items");status.setText(rows==null||rows.length()==0?"No approved listings yet.":"Available test listings");if(rows==null)return;for(int i=0;i<rows.length();i++){JSONObject item=rows.optJSONObject(i);if(item==null)continue;JSONObject outfit=item.optJSONObject("clothing_library");if(outfit==null)continue;LinearLayout card=premiumCard(l);card.addView(smallLabel(outfit.optString("name","Digital outfit"),16,FG));card.addView(smallLabel(outfit.optString("category")+" • "+item.optLong("price_credits")+" credits",13,GOLD));String request=java.util.UUID.randomUUID().toString();accountButton(card,"Buy test license",true,()->new AlertDialog.Builder(host).setTitle("Confirm test purchase").setMessage("Spend "+item.optLong("price_credits")+" test credits? Try-on entitlement enforcement is not yet implemented.").setNegativeButton("Cancel",null).setPositiveButton("Buy",(x,k)->{try{marketSubmit("/v1/market/buy",new JSONObject().put("recipient_id",item.optString("seller_id")).put("outfit_id",item.optString("outfit_id")).put("credits",item.optLong("price_credits")).put("request_id",request),status,d[0]);}catch(Exception e){status.setText("Invalid listing.");}}).show());}});}catch(Exception e){host.runOnUiThread(()->{if(alive()&&d[0].isShowing())status.setText("Listings unavailable.");});}});
+ }
+ private void marketSubmit(String path,JSONObject data,TextView status,android.app.Dialog dialog){
+  status.setText("Submitting test request…");
+  worker.execute(()->{try{JSONObject result=api(path,data);boolean ok=result.optBoolean("completed")||result.optBoolean("updated");host.runOnUiThread(()->{if(alive()&&dialog.isShowing())status.setText(ok?"Test operation confirmed. Return to wallet to refresh.":"Operation not confirmed.");});}catch(Exception e){host.runOnUiThread(()->{if(alive()&&dialog.isShowing())status.setText("Not confirmed. Retry the same request or check your wallet before a new operation.");});}});
  }
 
 }
