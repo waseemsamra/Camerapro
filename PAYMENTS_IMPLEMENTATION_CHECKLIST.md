@@ -61,7 +61,8 @@ Do not enable real charges or payouts from this branch. Test wallet credits are 
 - [x] Source draft: authenticated staging APIs and explicit allowlist; live environment disabled.
 - [ ] IMPLEMENTATION REQUIRED: stage and test migration, role permissions, concurrent transfers, duplicate requests, changed prices, approved listing access and insufficient credits.
 - [ ] IMPLEMENTATION REQUIRED: user-facing recipient lookup with verified identity, confirmation, limits, abuse monitoring and blocking.
-- [ ] IMPLEMENTATION REQUIRED: complete Android marketplace purchase, price editing, transfer and unified transaction history screens.
+- [x] Source draft: Android staging marketplace, transfer by test UUID, seller price form and test license purchase confirmation.
+- [ ] IMPLEMENTATION REQUIRED: production recipient/outfit pickers, visual marketplace catalogue, unified transaction history, durable retry recovery and on-device testing.
 - [ ] IMPLEMENTATION REQUIRED: enforce purchased licenses in wardrobe generation and access policies, preserve purchased access on listing removal, support rights disputes, content moderation and refunds. Existing wardrobe is not yet paywalled by marketplace licenses.
 - [ ] IMPLEMENTATION REQUIRED: decide commission model (no commission in staging), provenance of paid/promotional/earned credits, transfer restrictions, creator earnings and cash payout accounting. Never convert test or AI credits to cash.
 - [ ] IMPLEMENTATION REQUIRED: confirm Google Play digital goods and peer-to-peer payment rules and UAE legal treatment before activating live transfers. Physical clothing sales are a separate commerce flow.
