@@ -95,3 +95,10 @@ Do not enable real charges or payouts from this branch. Test wallet credits are 
 - [ ] IMPLEMENTATION REQUIRED: Meta Instagram and Facebook authorization, page selection, TikTok publishing scope and audit, all direct publishing adapters, media storage and publication confirmation. Ordinary Android share remains available.
 - [ ] IMPLEMENTATION REQUIRED: production transfer restrictions, verified recipient handles, visual marketplace, durable request recovery, refunds and moderation, credit commission and separate real-money earnings model. Do not enable money operations before review.
 - [ ] IMPLEMENTATION REQUIRED: live billing, subscriptions, payout provider and merchant onboarding, chargeback reconciliation, finance admin and bank/debit payout implementation. No actual financial services have been activated.
+
+## Creator Lenses and Video Studio (Snapchat / Instagram Edits references)
+- [x] Source: 24 original photo color presets, live preview strength, swipeable lens rail, categories and local favorites. Saved JPEG uses matching color matrix and retains original. Android 12+ live preview; RAW/Ultra HDR excluded.
+- [ ] IMPLEMENTATION REQUIRED: compile and test on device, including camera preview vs saved color consistency, gallery selection and performance.
+- [ ] Next: richer thumbnail previews, face-aware retouch and makeup, facial landmark AR effects, stickers and original/rights-cleared brand lenses. Current presets are color grades, not face-tracking AR or true HDR capture.
+- [ ] Next: video editor with import, playback, trim/split, timeline, undo/redo, crop, transform, overlays, audio controls, transitions, caption tracks, speech transcription, voice enhancement, filters and final export. Existing video capture/teleprompter remains unchanged.
+- [ ] Next: verified audio rights, user-controlled beauty, local or consented transcription, accessible caption styles and export testing. No sponsored assets or third-party lens code copied.
