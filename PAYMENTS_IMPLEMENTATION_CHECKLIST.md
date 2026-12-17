@@ -74,3 +74,12 @@ Do not enable real charges or payouts from this branch. Test wallet credits are 
 - [x] Source: Android image sharing to selected app when supported, with system share fallback and gallery save.
 - [ ] IMPLEMENTATION REQUIRED: verify build, exact output dimensions, framing and image orientation on Samsung; test installed Instagram/TikTok/Facebook versions and fallback. Receiving apps control actual posting, compression and any further crop.
 - [ ] Future: optional manual crop positioning, safe-zone overlays, video/reel export and official authenticated publishing APIs; no automatic publishing currently.
+
+## Connected social accounts — explicit authorization
+- [x] Source: user dashboard includes Connected social accounts settings with platform-specific readiness states. Connect controls disabled until official integrations exist. Ordinary Android sharing remains available without OAuth.
+- [ ] IMPLEMENTATION REQUIRED: register Meta and TikTok developer apps; configure verified HTTPS redirect domains, privacy policy, deletion/revocation endpoints and provider review. Instagram professional account eligibility, Facebook Page permissions and TikTok Content Posting API approval/audit.
+- [ ] IMPLEMENTATION REQUIRED: Railway OAuth start/callback using authenticated ProLens user binding, short-lived one-time state, PKCE where supported/required, exact redirect allowlist and server-side token exchange. No passwords, raw tokens or client secrets in Android, URLs, logs or Git.
+- [ ] IMPLEMENTATION REQUIRED: server-only encrypted token storage, key rotation, strict ownership checks, minimum scopes, refresh/expiry handling, unlink/revoke and account deletion. No token fields exposed to mobile clients.
+- [ ] IMPLEMENTATION REQUIRED: show verified username/Page, scopes and expiry in profile, connect/reconnect/disconnect controls, consent and account selection.
+- [ ] IMPLEMENTATION REQUIRED: explicit post preview, caption, target, privacy selection and confirmation; handle AI-content disclosures per platform rules. Temporary media hosting on verified domain, limited retention, provider status polling, no duplicate posts, no silent publishing.
+- [ ] IMPLEMENTATION REQUIRED: test OAuth cancellation, state replay, wrong user, token expiry, revoked access, multiple accounts, app review restrictions, upload failure and platform-specific format eligibility. Personal Facebook timelines and ineligible Instagram accounts use ordinary share flow.
