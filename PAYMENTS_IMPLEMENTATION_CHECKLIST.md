@@ -1,0 +1,56 @@
+# ProLens AI — Payments & Wallet master checklist
+Status recorded: 2026-12-17. Working branch: payment-foundation-v1.
+Do not enable real charges or payouts from this branch. Test wallet credits are not cash.
+
+## Source implementation
+- [x] Existing AI credit balance and append-only transaction history (Supabase).
+- [x] Premium wallet: purchase screen, transaction history, separate creator earnings and payout information.
+- [x] Five consumable Google Play product IDs and localized prices from Play.
+- [x] Google Play test checkout, pending/cancel handling, account binding and purchase recovery.
+- [x] Server verification of purchase state, test status, product, quantity and matching obfuscated account ID.
+- [x] Atomic credit grant and transaction insert keyed by SHA-256 purchase token; consume only after grant.
+- [x] Separate creator earnings table foundation; payout endpoint deliberately returns unavailable.
+- [x] Test-only flag, tester allowlist, separate staging project requirement and production database block.
+- [ ] Verify Android compilation, actual Google Play license testing and Supabase concurrency behavior.
+- [ ] Add automated database integration tests and payment reconciliation / retry operations.
+
+## IMPLEMENTATION REQUIRED — Google Play Console and Railway
+1. Create/verify Google Play developer and merchant accounts, agreements and payment profile.
+2. Register com.prolens.ai, use Play App Signing, upload signed AAB to internal test track.
+3. Create one ordinary consumable purchase option per product, quantity one, no preorder or rental:
+   - prolens_credits_100 — proposed AED 9.99
+   - prolens_credits_500 — proposed AED 39.99
+   - prolens_credits_1000 — proposed AED 69.99
+   - prolens_credits_5000 — proposed AED 299.99
+   - prolens_credits_10000 — proposed AED 499.99
+   Prices are proposals; validate AI costs, platform fees and tax before publication.
+4. Create a separate Supabase staging project, apply base wardrobe migrations then payment foundation migration. Verify grants, RLS and duplicate-token behavior. Do not apply or enable test billing in production.
+5. Create a Google Cloud service account with minimum necessary Android Publisher API and Play Console permissions. Store credential JSON only in staging Railway secret variable GOOGLE_PLAY_SERVICE_ACCOUNT_JSON.
+6. Deploy staging Railway backend from this branch. Set SUPABASE_URL and matching PROLENS_PAYMENT_TEST_SUPABASE_URL, staging Supabase keys, PROLENS_PAYMENT_TEST_USER_IDS (explicit staging auth user UUID allowlist), and only then PROLENS_ENABLE_PLAY_TEST_BILLING=true.
+7. Configure staging Android build endpoint (PROLENS_ACCOUNT_BASE_URL). Sign and install through internal Play track. Add license testers, including the selected Google account on Waseem's phone.
+8. Test using Google Play test instruments only: approved, declined, pending, canceled, already owned, retries, account switch, network loss, repeated token, consumed token, insufficient credits, transaction history and balance refresh.
+9. Test refunds/voids and chargebacks: IMPLEMENTATION REQUIRED — real-time developer notifications, Voided Purchases API, reconciliation, compensating entries, disputed balances, fraud controls and alerting. Do not enable live billing before this is implemented and reviewed.
+10. Live billing: IMPLEMENTATION REQUIRED — separate production configuration and audited real purchase grant policy; current server and SQL intentionally accept only license-test purchases.
+11. First real transaction only after live readiness: buy smallest package with eligible Etisalat billing, verify Play receipt and exact credit change, then test du on an eligible account. Carrier billing and cards are chosen in Google's checkout, not forced by ProLens. No direct telecom agreement is assumed.
+
+## IMPLEMENTATION REQUIRED — memberships and marketplace
+- [ ] Define membership plans, entitlement durations and price/margin model.
+- [ ] Implement Google Play subscription product/base plans, server subscription verification, renewal/expiry/cancel/restore and notifications.
+- [ ] Move paid cloud style generation off private test token onto authenticated credits; retain local free editing.
+- [ ] Define creator commissions, approved earnings sources, refunds/chargeback holds, fees and terms. No conversion of credits to cash.
+- [ ] Build finance admin with role-based access, audited actions, reconciliations, receipts and reporting.
+
+## IMPLEMENTATION REQUIRED — creator withdrawals
+- [ ] Confirm business/legal/regulatory treatment, payout-provider approval and UAE onboarding requirements.
+- [ ] Select supported provider and obtain sandbox/production credentials. Provider-hosted KYC and bank onboarding; never collect raw card/CVV or bank passwords in the app.
+- [ ] Implement separate immutable AED money ledger in fils, eligible earnings, held/available/reserved balances, atomic withdrawal reservation, request idempotency and approval controls.
+- [ ] Implement verified bank payout (IBAN), provider transfer identifiers, signed webhook verification and reconciliation; support failure/reversal and release reservations.
+- [ ] Only expose debit-card payout if provider explicitly supports eligible UAE cards. Credit cards are for purchases/eligible refunds, not ordinary cash withdrawals.
+- [ ] Implement payout history, receipts, admin approvals, limits, minimum amounts, fees and account verification.
+- [ ] Test duplicate requests, race conditions, negative balances, insufficient funds, provider timeouts, webhook replay, failed payouts and reversals.
+- [ ] Obtain security and compliance review; activate real payouts only after all gates pass.
+
+## Production release gates
+- [ ] Validate UI on Samsung and other Android devices, accessibility, payment disclosures, account recovery, privacy policy and terms.
+- [ ] Verify signed Android release, backend health, backups, RLS, role grants, secrets handling, monitoring and audit trails.
+- [ ] No live charge or payout until all relevant gates are satisfied.
