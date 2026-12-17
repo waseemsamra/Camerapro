@@ -4,9 +4,13 @@ import wardrobe_api as w
 
 PRODUCTS={"prolens_credits_100":100,"prolens_credits_500":500,"prolens_credits_1000":1000,"prolens_credits_5000":5000,"prolens_credits_10000":10000}
 PACKAGE="com.prolens.ai"
-def enabled():
+def enabled(uid):
     # IMPLEMENTATION REQUIRED: staging database, Play Console products and service account.
-    return os.getenv("PROLENS_ENABLE_PLAY_TEST_BILLING","false").lower()=="true" and bool(os.getenv("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"))
+    return (os.getenv("PROLENS_ENABLE_PLAY_TEST_BILLING","false").lower()=="true"
+            and bool(os.getenv("GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"))
+            and bool(w.URL) and w.URL==os.getenv("PROLENS_PAYMENT_TEST_SUPABASE_URL","").rstrip("/")
+            and "odhhhlvjanpvmticirho" not in w.URL
+            and uid in {x.strip() for x in os.getenv("PROLENS_PAYMENT_TEST_USER_IDS","").split(",") if x.strip()})
 def account_hash(uid):
     return hashlib.sha256(uid.encode()).hexdigest()
 def google(path,method="GET"):
@@ -27,13 +31,13 @@ def handle(h):
     try:
         token,uid=w.auth(h)
         if path=="/v1/payments/config" and h.command=="GET":
-            h.reply(200,{"play_test_enabled":enabled(),"live_payments_enabled":False,"payouts_enabled":False,"account_id":account_hash(uid),"products":PRODUCTS,"mode":"test_only"})
+            h.reply(200,{"play_test_enabled":enabled(uid),"live_payments_enabled":False,"payouts_enabled":False,"account_id":account_hash(uid),"products":PRODUCTS,"mode":"test_only"})
             return True
         if path=="/v1/payments/ledger" and h.command=="GET":
             rows=w.call("/rest/v1/prolens_wallet_transactions?select=id,amount,kind,created_at&user_id=eq."+uid+"&order=created_at.desc&limit=50",token)
             h.reply(200,{"transactions":rows});return True
         if path=="/v1/payments/verify" and h.command=="POST":
-            if not enabled(): raise w.Problem(503,"Implementation required: Google Play test billing not configured")
+            if not enabled(uid): raise w.Problem(503,"Implementation required: Google Play test billing not configured")
             size=int(h.headers.get("Content-Length","0"))
             if not 0<size<=16384: raise w.Problem(400,"Invalid request")
             data=json.loads(h.rfile.read(size))
