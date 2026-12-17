@@ -66,3 +66,11 @@ Do not enable real charges or payouts from this branch. Test wallet credits are 
 - [ ] IMPLEMENTATION REQUIRED: enforce purchased licenses in wardrobe generation and access policies, preserve purchased access on listing removal, support rights disputes, content moderation and refunds. Existing wardrobe is not yet paywalled by marketplace licenses.
 - [ ] IMPLEMENTATION REQUIRED: decide commission model (no commission in staging), provenance of paid/promotional/earned credits, transfer restrictions, creator earnings and cash payout accounting. Never convert test or AI credits to cash.
 - [ ] IMPLEMENTATION REQUIRED: confirm Google Play digital goods and peer-to-peer payment rules and UAE legal treatment before activating live transfers. Physical clothing sales are a separate commerce flow.
+
+## Social Studio — platform preview and sharing
+- [x] Source: select Instagram, TikTok or Facebook; automatically load recommended format and refresh preview.
+- [x] Source: exact-size JPEG presets for portrait, square, vertical stories/photo posts and Facebook landscape; fit or center-crop choice, original retained.
+- [x] Source: share AI result or render current photo editor adjustments before opening Social Studio.
+- [x] Source: Android image sharing to selected app when supported, with system share fallback and gallery save.
+- [ ] IMPLEMENTATION REQUIRED: verify build, exact output dimensions, framing and image orientation on Samsung; test installed Instagram/TikTok/Facebook versions and fallback. Receiving apps control actual posting, compression and any further crop.
+- [ ] Future: optional manual crop positioning, safe-zone overlays, video/reel export and official authenticated publishing APIs; no automatic publishing currently.
