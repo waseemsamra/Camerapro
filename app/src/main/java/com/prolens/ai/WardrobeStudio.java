@@ -27,7 +27,7 @@ final class WardrobeStudio {
  private static final String ALIAS="prolens_wardrobe_session_v1";
  private static final String[] CATS={"Casual","Luxury","Formal","Party wear","Traditional","Abaya","Streetwear","Sportswear","Accessories","Other"};
  private static final int MAX_IMAGE=3*1024*1024;
- static final int PICK_GARMENT=46,PICK_PORTRAIT=47;
+ static final int PICK_GARMENT=46,PICK_PORTRAIT=47,PICK_FILTER=48;
  private final MainActivity host;
  private final ExecutorService worker;
  private String access="",refresh="";
@@ -158,6 +158,7 @@ final class WardrobeStudio {
   featurePair(l,"Pro Camera","Capture your next creation",()->holder[0].dismiss(),"My wardrobe","Private & premium outfits",()->{holder[0].dismiss();accountEntry=false;showMenu();});
   featurePair(l,"Wallet & history","Credits and recent activity",()->{holder[0].dismiss();summary();},"Refresh account","Update your membership",()->{holder[0].dismiss();accountHome();});
   section(l,"RECENT CREATIONS");JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("Your creations will appear here",14,FG));empty.addView(smallLabel("Explore the wardrobe to create your first outfit.",12,SOFT));}else for(int i=0;i<Math.min(3,history.length());i++){JSONObject g=history.optJSONObject(i);if(g!=null){LinearLayout card=premiumCard(l);card.addView(smallLabel(g.optString("outfit_name","Outfit"),15,FG));card.addView(smallLabel(g.optString("status")+"  •  "+g.optString("created_at"),11,SOFT));}}
+  accountButton(l,"Premium filters • test store",true,()->{holder[0].dismiss();filterStore();});
   section(l,"ACCOUNT");accountButton(l,"Connected social accounts",true,()->{holder[0].dismiss();socialAccounts();});
   accountButton(l,"Sign out",false,()->{holder[0].dismiss();async("Signing out…",()->{try{api("/v1/account/logout",new JSONObject());}catch(Exception ignored){}finally{forget();}return true;},v->login());});
   accountButton(l,"Back to camera",true,()->holder[0].dismiss());holder[0]=premiumPage(l);
@@ -175,8 +176,59 @@ final class WardrobeStudio {
   accountButton(l,"Sign out",false,()->{d[0].dismiss();async("Signing out…",()->{try{api("/v1/account/logout",new JSONObject());}finally{forget();}return true;},v->login());});
   accountButton(l,"Back to camera",false,()->d[0].dismiss());d[0]=premiumPage(l);
  }
+ private void filterStore(){
+  if(!alive()||running)return;
+  async("Loading filter licenses…",()->api("/v1/filters/catalog",null),res->{
+   JSONObject j=(JSONObject)res; boolean enabled=j.optBoolean("enabled")&&j.optBoolean("test_only");
+   LinearLayout l=pageColumn();heading(l,"Premium filters",enabled?"Staging credits only. No real purchases.":"Premium filter testing is not enabled for this account.");
+   final android.app.Dialog[] d=new android.app.Dialog[1];JSONArray items=j.optJSONArray("items");
+   if(items!=null)for(int i=0;i<items.length();i++){
+    JSONObject item=items.optJSONObject(i);if(item==null)continue;
+    String id=item.optString("id"),name=item.optString("name");int price=item.optInt("credits");
+    boolean owned=item.optBoolean("owned");
+    Button b=accountButton(l,name+" • "+(owned?"Owned":price+" credits"),false,()->{
+     if(!enabled)return;d[0].dismiss();
+     if(owned)filterSource(id,name);
+     else new AlertDialog.Builder(host).setTitle("Unlock "+name+"?").setMessage("Spend "+price+" staging credits once. No real money.").setNegativeButton("Cancel",(x,k)->filterStore()).setPositiveButton("Unlock",(x,k)->async("Verifying purchase…",()->api("/v1/filters/buy",new JSONObject().put("id",id).put("credits",price)),v->{if(((JSONObject)v).optBoolean("owned")&&((JSONObject)v).optBoolean("test_only"))filterStore();else note("Purchase not confirmed","Refresh the catalog before trying again.",this::filterStore);})).setOnCancelListener(x->filterStore()).show();
+    });b.setEnabled(enabled&&(owned||price>0));
+   }
+   accountButton(l,"Back to account",false,()->{d[0].dismiss();accountHome();});d[0]=premiumPage(l);
+  });
+ }
+ private String filterId,filterName;
+ private void filterSource(String id,String name){
+  filterId=id;filterName=name;
+  String[] choices={"Last captured photo","Import from gallery"};
+  new AlertDialog.Builder(host).setTitle(name).setItems(choices,(x,k)->{
+   if(k==0){Uri u=host.wardrobeLastPhoto();if(u==null)note("No photo","Capture a photo first or import one.",()->filterSource(id,name));else filterStrength(id,name,u);}
+   else pick(PICK_FILTER);
+  }).setNegativeButton("Back",(x,k)->filterStore()).setOnCancelListener(x->filterStore()).show();
+ }
+ private void filterStrength(String id,String name,Uri uri){
+  SeekBar amount=new SeekBar(host);amount.setMax(100);amount.setProgress(100);
+  amount.setContentDescription("Filter intensity");
+  new AlertDialog.Builder(host).setTitle(name+" • intensity").setView(amount).setNegativeButton("Back",(x,k)->filterStore()).setPositiveButton("Preview",(x,k)->filterPreview(id,name,uri,amount.getProgress()/100f)).show();
+ }
+ private Bitmap filtered(String id,Uri uri,float intensity,int maxPixels)throws Exception{
+  if(!id.matches("[a-z]{1,24}"))throw new IOException("Invalid filter");
+  JSONObject recipe=api("/v1/filters/recipe?id="+id,null);
+  Bitmap source=PhotoStudio.load(host.getApplicationContext(),uri,maxPixels);
+  try{return PremiumFilters.render(source,id,recipe,intensity);}finally{source.recycle();}
+ }
+ private void filterPreview(String id,String name,Uri uri,float intensity){
+  async("Checking ownership and rendering preview…",()->filtered(id,uri,intensity,600000),v->{
+   Bitmap b=(Bitmap)v;ImageView image=new ImageView(host);image.setAdjustViewBounds(true);image.setMaxHeight(dp(360));image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setImageBitmap(b);
+   AlertDialog dialog=new AlertDialog.Builder(host).setTitle(name+" • "+Math.round(intensity*100)+"%").setView(image).setNegativeButton("Adjust",(x,k)->filterStrength(id,name,uri)).setNeutralButton("Back",(x,k)->filterStore()).setPositiveButton("Save copy",(x,k)->filterSave(id,name,uri,intensity)).create();
+   dialog.setOnDismissListener(x->{image.setImageDrawable(null);b.recycle();});dialog.show();
+  });
+ }
+ private void filterSave(String id,String name,Uri uri,float intensity){
+  async("Checking ownership and saving…",()->{
+   Bitmap b=filtered(id,uri,intensity,8000000);try{return PhotoStudio.save(host.getApplicationContext(),b,"ProLens_Premium_"+id);}finally{b.recycle();}
+  },v->note("Filter saved","A separate JPEG copy was saved to your gallery. Original unchanged.",this::filterStore));
+ }
  private void pick(int request){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);host.startActivityForResult(i,request);}
- void onPicked(int request,Uri uri){if(uri==null){pendingId=null;return;}if(request==PICK_GARMENT)add(uri);else if(request==PICK_PORTRAIT&&pendingId!=null){portrait=uri;confirmTry();}}
+ void onPicked(int request,Uri uri){if(uri==null){pendingId=null;return;}if(request==PICK_FILTER&&filterId!=null){filterStrength(filterId,filterName,uri);}else if(request==PICK_GARMENT)add(uri);else if(request==PICK_PORTRAIT&&pendingId!=null){portrait=uri;confirmTry();}}
  private static String encode(Bitmap bitmap)throws IOException{try(ByteArrayOutputStream b=new ByteArrayOutputStream()){if(!bitmap.compress(Bitmap.CompressFormat.JPEG,88,b)||b.size()>MAX_IMAGE)throw new IOException("Image exceeds 3 MB");return Base64.encodeToString(b.toByteArray(),Base64.NO_WRAP);}}
  private String encode(Uri uri)throws Exception{Bitmap b=PhotoStudio.load(host.getApplicationContext(),uri,1500000);try{return encode(b);}finally{b.recycle();}}
  private void add(Uri uri){
