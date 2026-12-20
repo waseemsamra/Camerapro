@@ -178,9 +178,18 @@ final class WardrobeStudio {
  }
  private void filterStore(){
   if(!alive()||running)return;
-  async("Loading filter licenses…",()->api("/v1/filters/catalog",null),res->{
+  async("Loading filter licenses…",()->{
+   try{return api("/v1/filters/catalog",null);}
+   catch(ApiError e){
+    if(e.status!=404)throw e;
+    JSONArray rows=new JSONArray();
+    String[][] catalog={{"silk","Silk Editorial","20"},{"amber","Amber Luxe","20"},{"noir","Noir Pro","30"},{"pearl","Pearl Light","20"},{"azure","Azure Cinema","20"},{"rose","Rose Film","30"}};
+    for(String[] item:catalog)rows.put(new JSONObject().put("id",item[0]).put("name",item[1]).put("credits",Integer.parseInt(item[2])).put("owned",false));
+    return new JSONObject().put("enabled",false).put("test_only",true).put("backend_unavailable",true).put("items",rows);
+   }
+  },res->{
    JSONObject j=(JSONObject)res; boolean enabled=j.optBoolean("enabled")&&j.optBoolean("test_only");
-   LinearLayout l=pageColumn();heading(l,"Premium filters",enabled?"Staging credits only. No real purchases.":"Premium filter testing is not enabled for this account.");
+   LinearLayout l=pageColumn();heading(l,"Premium filters",enabled?"Staging credits only. No real purchases.":j.optBoolean("backend_unavailable")?"Filter server is not deployed yet. Catalog preview only; purchases and export disabled.":"Premium filter testing is not enabled for this account.");
    final android.app.Dialog[] d=new android.app.Dialog[1];JSONArray items=j.optJSONArray("items");
    if(items!=null)for(int i=0;i<items.length();i++){
     JSONObject item=items.optJSONObject(i);if(item==null)continue;
@@ -192,6 +201,7 @@ final class WardrobeStudio {
      else new AlertDialog.Builder(host).setTitle("Unlock "+name+"?").setMessage("Spend "+price+" staging credits once. No real money.").setNegativeButton("Cancel",(x,k)->filterStore()).setPositiveButton("Unlock",(x,k)->async("Verifying purchase…",()->api("/v1/filters/buy",new JSONObject().put("id",id).put("credits",price)),v->{if(((JSONObject)v).optBoolean("owned")&&((JSONObject)v).optBoolean("test_only"))filterStore();else note("Purchase not confirmed","Refresh the catalog before trying again.",this::filterStore);})).setOnCancelListener(x->filterStore()).show();
     });b.setEnabled(enabled&&(owned||price>0));
    }
+   accountButton(l,"Refresh catalog",false,()->{d[0].dismiss();filterStore();});
    accountButton(l,"Back to account",false,()->{d[0].dismiss();accountHome();});d[0]=premiumPage(l);
   });
  }
