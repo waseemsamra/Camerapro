@@ -22,6 +22,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 
+@androidx.media3.common.util.UnstableApi
 final class WardrobeStudio {
  private static final String BASE=BuildConfig.ACCOUNT_BASE_URL;
  private static final String ALIAS="prolens_wardrobe_session_v1";
@@ -34,6 +35,8 @@ final class WardrobeStudio {
  private boolean loaded=false,shared=false;
  private volatile boolean running=false;
  private Uri portrait;
+ private VideoWardrobeStudio videoWardrobe;
+ @androidx.media3.common.util.UnstableApi private VideoWardrobeStudio videoWardrobe(){if(videoWardrobe==null)videoWardrobe=new VideoWardrobeStudio(host,worker,(path,body)->api(path,body),()->{ensureSession();return access;});return videoWardrobe;}
  private String pendingId,pendingName;
  private int offset=0;
  private String filter="All";
@@ -158,6 +161,7 @@ final class WardrobeStudio {
   featurePair(l,"Pro Camera","Capture your next creation",()->holder[0].dismiss(),"My wardrobe","Private & premium outfits",()->{holder[0].dismiss();accountEntry=false;showMenu();});
   featurePair(l,"Wallet & history","Credits and recent activity",()->{holder[0].dismiss();summary();},"Refresh account","Update your membership",()->{holder[0].dismiss();accountHome();});
   section(l,"RECENT CREATIONS");JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("Your creations will appear here",14,FG));empty.addView(smallLabel("Explore the wardrobe to create your first outfit.",12,SOFT));}else for(int i=0;i<Math.min(3,history.length());i++){JSONObject g=history.optJSONObject(i);if(g!=null){LinearLayout card=premiumCard(l);card.addView(smallLabel(g.optString("outfit_name","Outfit"),15,FG));card.addView(smallLabel(g.optString("status")+"  •  "+g.optString("created_at"),11,SOFT));}}
+  accountButton(l,"AI Video Wardrobe",true,()->{holder[0].dismiss();videoWardrobe().choose(null,null);});
   accountButton(l,"Premium filters • test store",true,()->{holder[0].dismiss();filterStore();});
   section(l,"ACCOUNT");accountButton(l,"Connected social accounts",true,()->{holder[0].dismiss();socialAccounts();});
   accountButton(l,"Sign out",false,()->{holder[0].dismiss();async("Signing out…",()->{try{api("/v1/account/logout",new JSONObject());}catch(Exception ignored){}finally{forget();}return true;},v->login());});
@@ -167,6 +171,7 @@ final class WardrobeStudio {
   if(!alive()||running)return;if(access.isEmpty()&&refresh.isEmpty()){login();return;}
   LinearLayout l=pageColumn();heading(l,"Fashion studio","Your private and premium clothing collections.");space(l,16);final android.app.Dialog[] d=new android.app.Dialog[1];
   featurePair(l,"My clothes","Your private collection",()->{d[0].dismiss();shared=false;offset=0;filter="All";loadCatalog();},"Premium catalog","Explore shared outfits",()->{d[0].dismiss();shared=true;offset=0;filter="All";loadCatalog();});
+  accountButton(l,"AI Video Wardrobe",true,()->{d[0].dismiss();videoWardrobe().choose(null,null);});
   accountButton(l,"Creator marketplace",true,()->{d[0].dismiss();marketHome();});
   section(l,"ADD TO YOUR LIBRARY");
   accountButton(l,"+ Add from gallery",true,()->{d[0].dismiss();pick(PICK_GARMENT);});
@@ -238,7 +243,7 @@ final class WardrobeStudio {
   },v->note("Filter saved","A separate JPEG copy was saved to your gallery. Original unchanged.",this::filterStore));
  }
  private void pick(int request){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);host.startActivityForResult(i,request);}
- void onPicked(int request,Uri uri){if(uri==null){pendingId=null;return;}if(request==PICK_FILTER&&filterId!=null){filterStrength(filterId,filterName,uri);}else if(request==PICK_GARMENT)add(uri);else if(request==PICK_PORTRAIT&&pendingId!=null){portrait=uri;confirmTry();}}
+ void onPicked(int request,Uri uri){if(request==VideoWardrobeStudio.PICK_VIDEO&&uri!=null){videoWardrobe().picked(uri);return;}if(uri==null){pendingId=null;return;}if(request==PICK_FILTER&&filterId!=null){filterStrength(filterId,filterName,uri);}else if(request==PICK_GARMENT)add(uri);else if(request==PICK_PORTRAIT&&pendingId!=null){portrait=uri;confirmTry();}}
  private static String encode(Bitmap bitmap)throws IOException{try(ByteArrayOutputStream b=new ByteArrayOutputStream()){if(!bitmap.compress(Bitmap.CompressFormat.JPEG,88,b)||b.size()>MAX_IMAGE)throw new IOException("Image exceeds 3 MB");return Base64.encodeToString(b.toByteArray(),Base64.NO_WRAP);}}
  private String encode(Uri uri)throws Exception{Bitmap b=PhotoStudio.load(host.getApplicationContext(),uri,1500000);try{return encode(b);}finally{b.recycle();}}
  private void add(Uri uri){
@@ -263,6 +268,7 @@ final class WardrobeStudio {
    LinearLayout row=new LinearLayout(host);row.setOrientation(1);row.setPadding(dp(8),dp(8),dp(8),dp(8));row.setBackground(shape(CARD,0xff383a42,14));LinearLayout.LayoutParams cardLp=new LinearLayout.LayoutParams(0,-2,1);cardLp.setMargins(dp(4),dp(5),dp(4),dp(5));gridRow.addView(row,cardLp);shown++;
    ImageView img=new ImageView(host);img.setScaleType(ImageView.ScaleType.CENTER_CROP);img.setContentDescription(name);img.setBackground(shape(0xff292b31,0,10));img.setClipToOutline(true);row.addView(img,new LinearLayout.LayoutParams(-1,dp(152)));images.add(img);links.add(item.optString("image_url"));
    LinearLayout details=new LinearLayout(host);details.setOrientation(1);details.setPadding(0,dp(6),0,0);row.addView(details,new LinearLayout.LayoutParams(-1,-2));details.addView(smallLabel(name,14,FG));details.addView(smallLabel(item.optString("category")+(item.optBoolean("approved")?" • Shared":item.optBoolean("sharing_requested")?" • Pending review":" • Private"),11,SOFT));
+   accountButton(details,"Try on video",false,()->{catalog.dismiss();videoWardrobe().choose(id,name);});
    accountButton(details,"Try on",true,()->{catalog.dismiss();pendingId=id;pendingName=name;choosePortrait();});
    if(!shared)accountButton(details,"Delete",false,()->new AlertDialog.Builder(host).setTitle("Delete "+name+"?").setMessage("This removes the clothing reference from your account and the shared catalog.").setNegativeButton("Cancel",null).setPositiveButton("Delete",(d,k)->{catalog.dismiss();async("Deleting outfit…",()->api("/v1/wardrobe/delete",new JSONObject().put("id",id)),res->{offset=0;loadCatalog();});}).show());
   }
@@ -411,3 +417,4 @@ final class WardrobeStudio {
  }
 
 }
+
