@@ -52,6 +52,11 @@ ENABLED = os.environ.get("PROLENS_ENABLE_AI", "false").lower() == "true"
 lock = threading.Lock()
 used = 0
 
+def style_account_allowed(uid):
+    allowed = {v.strip().lower() for v in os.getenv("PROLENS_ADMIN_STYLE_USER_IDS", "").split(",") if v.strip()}
+    return isinstance(uid, str) and uid.lower() in allowed
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -69,6 +74,19 @@ class Handler(BaseHTTPRequestHandler):
         super().setup()
         self.connection.settimeout(20)
 
+    def authorize_style_account(self):
+        try:
+            _, uid = wardrobe_api.auth(self)
+            if not style_account_allowed(uid):
+                raise wardrobe_api.Problem(403, "AI Styles are not enabled for this account yet")
+            return True
+        except wardrobe_api.Problem as e:
+            self.reply(e.status, {"error": "Sign in again to ProLens" if e.status == 401 else e.message})
+            return False
+        except (ValueError, KeyError, TypeError, OSError):
+            self.reply(503, {"error": "Account service temporarily unavailable"})
+            return False
+
     def do_GET(self):
         if video_api.handle(self): return
         if filter_api.handle(self): return
@@ -78,8 +96,10 @@ class Handler(BaseHTTPRequestHandler):
         if wardrobe_api.handle(self): return
         if self.path == "/health":
             return self.reply(200, {"status": "ok", "service": "prolens-ai", "version": "1", "ai_enabled": ENABLED})
-        if self.path == "/v1/status":
-            if not TOKEN or not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN):
+        if self.path in ("/v1/status", "/v1/style/account/status"):
+            if self.path == "/v1/style/account/status":
+                if not self.authorize_style_account(): return
+            elif not TOKEN or not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN):
                 return self.reply(401, {"error": "Unauthorized"})
             return self.reply(200, {"status": "ok", "ai_enabled": ENABLED, "key_configured": bool(KEY), "model": MODEL, "remaining_test_requests": max(0, MAX_EDITS - used)})
         return self.reply(404, {"error": "Not found"})
@@ -92,9 +112,11 @@ class Handler(BaseHTTPRequestHandler):
         if payment_api.handle(self): return
         if wardrobe_api.handle(self): return
         global used
-        if self.path != "/v1/style":
+        if self.path not in ("/v1/style", "/v1/style/account/edit"):
             return self.reply(404, {"error": "Not found"})
-        if not TOKEN or not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN):
+        if self.path == "/v1/style/account/edit":
+            if not self.authorize_style_account(): return
+        elif not TOKEN or not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN):
             return self.reply(401, {"error": "Unauthorized"})
         if not ENABLED or not KEY:
             return self.reply(503, {"error": "AI disabled for foundation testing"})

@@ -6,7 +6,7 @@ This feature is disabled by default. It follows the original clip length; the ap
 1. Apply `supabase/migrations/20261221_video_wardrobe.sql` after the existing wardrobe and marketplace license migrations. It creates service-role-only video jobs and credit reservation/finalization functions. Do not change existing wallet balances.
 2. Create a fal API key in the owner's fal dashboard. Put `FAL_KEY` in the Railway Camerapro service's private variables, never in the APK, source repo or chat.
 3. Set `PROLENS_VIDEO_CREDITS_PER_SECOND_720P` and `PROLENS_VIDEO_CREDITS_PER_SECOND_1080P` to approved positive commercial rates (credits per rounded-up whole source second). Do not enable with unset rates. Falcon/Kling billing includes both input and output time: as of 2026-12-21, list prices for 720p and 1080p are $0.094 and $0.141 per billed second, respectively. The quote estimates twice the rounded-up input length, with no HDR. Actual account discounts/pricing may differ. Confirm margin against wallet pricing before enabling.
-4. Deploy the tested branch; set `PROLENS_ENABLE_VIDEO_AI=true` only once database migration, key and pricing are verified. Android calls the Railway API with the user's existing Supabase-backed session, never fal directly.
+4. Set `PROLENS_VIDEO_TEST_USER_IDS` to a comma-separated list of verified pilot Supabase user UUIDs. An empty list denies all new quotes and generations; do not add public customers until commercial rollout is reviewed. Deploy the tested branch; set `PROLENS_ENABLE_VIDEO_AI=true` only once database migration, key and pricing are verified. Android calls the Railway API with the user's existing Supabase-backed session, never fal directly.
 
 ## API
 - GET `/v1/video/config`: feature readiness and configured rates.

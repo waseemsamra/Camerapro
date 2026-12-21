@@ -59,7 +59,7 @@ final class WardrobeStudio {
   });
  }
  private JSONObject request(String path,JSONObject data,String token)throws Exception{
-  HttpURLConnection c=(HttpURLConnection)new URL(BASE+path).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(path.endsWith("try-on")?190000:60000);
+  HttpURLConnection c=(HttpURLConnection)new URL(BASE+path).openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout((path.endsWith("try-on")||path.equals("/v1/style/account/edit"))?190000:60000);
   try{
    c.setRequestProperty("Accept","application/json");if(!token.isEmpty())c.setRequestProperty("Authorization","Bearer "+token);
    if(data!=null){byte[] body=data.toString().getBytes(StandardCharsets.UTF_8);c.setRequestMethod("POST");c.setRequestProperty("Content-Type","application/json");c.setDoOutput(true);c.setFixedLengthStreamingMode(body.length);try(OutputStream out=c.getOutputStream()){out.write(body);}}
@@ -70,6 +70,15 @@ final class WardrobeStudio {
  }
  private static byte[] read(InputStream stream,int limit)throws IOException{try(InputStream in=stream;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>limit)throw new IOException("Response too large");out.write(buf,0,n);}return out.toByteArray();}}
  private JSONObject api(String path,JSONObject data)throws Exception{ensureSession();return request(path,data,access);}
+ // A style session uses the same encrypted login. A returned 401 is an auth rejection before inference.
+ JSONObject styleSessionRequest(String path,JSONObject data)throws Exception{
+  ensureSession();try{return request(path,data,access);}catch(ApiError e){if(e.status!=401)throw e;refreshSession();return request(path,data,access);}
+ }
+ static boolean sessionExpired(Exception e){return e instanceof ApiError&&((ApiError)e).status==401;}
+ private void refreshSession()throws Exception{
+  if(refresh.isEmpty())throw new ApiError(401,"Sign in to ProLens first");
+  try{JSONObject j=request("/v1/account/refresh",new JSONObject().put("refresh_token",refresh),"");if(j.optString("access_token").isEmpty()||j.optString("refresh_token").isEmpty())throw new ApiError(401,"Sign in again");accept(j);}catch(ApiError e){if(e.status==400||e.status==401){forget();throw new ApiError(401,"Sign in again");}throw e;}
+ }
  private SharedPreferences prefs(){return host.getSharedPreferences("prolens_wardrobe_auth",Context.MODE_PRIVATE);}
  private SecretKey key(boolean create)throws Exception{
   KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);java.security.Key old=store.getKey(ALIAS,null);if(old instanceof SecretKey)return (SecretKey)old;if(!create)throw new IOException("No stored session");
@@ -82,7 +91,7 @@ final class WardrobeStudio {
  private void ensureSession()throws Exception{
   load();if(refresh.isEmpty())throw new ApiError(401,"Sign in first");
   long expires=0;try{String[] parts=access.split("\\.");JSONObject claims=new JSONObject(new String(Base64.decode(parts[1],Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING),StandardCharsets.UTF_8));expires=claims.optLong("exp");}catch(Exception ignored){}
-  if(expires<System.currentTimeMillis()/1000+60){try{accept(request("/v1/account/refresh",new JSONObject().put("refresh_token",refresh),""));}catch(ApiError e){if(e.status==400||e.status==401){forget();throw new ApiError(401,"Sign in again");}throw e;}}
+  if(expires<System.currentTimeMillis()/1000+60)refreshSession();
   if(access.isEmpty())throw new ApiError(401,"Sign in again");
  }
  void open(Uri source){if(!alive()||running)return;accountEntry=false;portrait=source;async("Opening wardrobe…",()->{load();return !refresh.isEmpty();},value->{if((Boolean)value)showMenu();else login();});}

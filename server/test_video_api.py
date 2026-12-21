@@ -16,6 +16,16 @@ class VideoTests(unittest.TestCase):
         with patch.dict(os.environ,{},clear=True): self.assertFalse(v.config()[0])
         with patch.dict(os.environ,{'PROLENS_ENABLE_VIDEO_AI':'true','FAL_KEY':'fake','PROLENS_VIDEO_CREDITS_PER_SECOND_720P':'10','PROLENS_VIDEO_CREDITS_PER_SECOND_1080P':'15'},clear=True):
             self.assertEqual(v.config(),(True,RATES))
+    def test_private_pilot_denies_everyone_by_default(self):
+        env={'PROLENS_ENABLE_VIDEO_AI':'true','FAL_KEY':'fake','PROLENS_VIDEO_CREDITS_PER_SECOND_720P':'10','PROLENS_VIDEO_CREDITS_PER_SECOND_1080P':'15'}
+        with patch.dict(os.environ,env,clear=True):
+            self.assertFalse(v.pilot_allowed(UID))
+            with self.assertRaises(v.Problem): v.require_ready(UID)
+        env['PROLENS_VIDEO_TEST_USER_IDS']=UID
+        with patch.dict(os.environ,env,clear=True):
+            self.assertTrue(v.pilot_allowed(UID)); self.assertEqual(v.require_ready(UID),RATES)
+            self.assertFalse(v.pilot_allowed(JOB))
+            with self.assertRaises(v.Problem): v.require_ready(JOB)
     def test_quote_uses_ceiling_and_price(self):
         s=v.settings(BASE,'token',RATES)
         self.assertEqual(s['credits'],230)

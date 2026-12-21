@@ -52,10 +52,16 @@ def config():
     return enabled and bool(os.getenv("FAL_KEY")) and bool(rates), rates
 
 
-def require_ready():
+def pilot_allowed(uid):
+    """Fail closed: only explicitly configured, authenticated Supabase users can spend fal credits."""
+    ids = {value.strip().lower() for value in os.getenv("PROLENS_VIDEO_TEST_USER_IDS", "").split(",") if value.strip()}
+    return isinstance(uid, str) and uid.lower() in ids
+
+
+def require_ready(uid):
     ready, rates = config()
-    if not ready:
-        raise Problem(503, "AI Video Wardrobe is not activated yet")
+    if not ready or not pilot_allowed(uid):
+        raise Problem(503, "AI Video Wardrobe is not activated for your account yet")
     return rates
 
 
@@ -305,12 +311,12 @@ def handle(h):
         token,uid=wardrobe.auth(h)
         if path.path=="/v1/video/config" and h.command=="GET":
             ready,rates=config()
-            h.reply(200,{"enabled":ready,"max_duration_ms":MAX_MS,"model":MODEL,"rates":rates,"scenes":list(SCENES)})
+            h.reply(200,{"enabled":ready and pilot_allowed(uid),"max_duration_ms":MAX_MS,"model":MODEL,"rates":rates,"scenes":list(SCENES)})
         elif path.path=="/v1/video/quote" and h.command=="POST":
-            s=settings(json_body(h),token,require_ready())
+            s=settings(json_body(h),token,require_ready(uid))
             h.reply(200,{"credits":s["credits"],"duration_ms":s["duration_ms"],"estimated_provider_usd":s["estimated_provider_usd"]})
         elif path.path=="/v1/video/start" and h.command=="POST":
-            h.reply(200,start(h,token,uid,require_ready()))
+            h.reply(200,start(h,token,uid,require_ready(uid)))
         elif path.path=="/v1/video/status" and h.command=="GET":
             ident=job_uuid(urllib.parse.parse_qs(path.query).get("id",[None])[0]);row=get_job(uid,ident)
             if not row: raise Problem(404,"Video job not found")
