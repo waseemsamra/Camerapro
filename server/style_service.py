@@ -10,6 +10,7 @@ import payment_api
 import marketplace_api
 import social_api
 import filter_api
+import video_api
 import base64
 import binascii
 import hmac
@@ -69,6 +70,7 @@ class Handler(BaseHTTPRequestHandler):
         self.connection.settimeout(20)
 
     def do_GET(self):
+        if video_api.handle(self): return
         if filter_api.handle(self): return
         if social_api.handle(self): return
         if marketplace_api.handle(self): return
@@ -83,6 +85,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(404, {"error": "Not found"})
 
     def do_POST(self):
+        if video_api.handle(self): return
         if filter_api.handle(self): return
         if social_api.handle(self): return
         if marketplace_api.handle(self): return
@@ -166,4 +169,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     if not 1 <= MAX_EDITS <= 100 or (ENABLED and (not KEY or len(TOKEN) < 24 or TOKEN.startswith("sk-"))):
         raise SystemExit("Configure server API key, distinct private test token, and edit limit.")
+    video_api.launch_reconciler()
     ThreadingHTTPServer((os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8080"))), Handler).serve_forever()
+
