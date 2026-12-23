@@ -1,0 +1,137 @@
+name: Sign verified ProLens release 189
+on:
+  push:
+    branches: [release-signing-189]
+    paths: ['.github/workflows/sign-release-189.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: prolens-sign-release-189
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: github.ref_name == 'release-signing-189'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: prolens-play-upload
+    steps:
+      - name: Confirm owner-provided upload key is configured
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.PROLENS_UPLOAD_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.PROLENS_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PROLENS_UPLOAD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" || -z "$STORE_PASSWORD" || -z "$KEY_ALIAS" ]]; then
+            echo "::error::Configure the owner-controlled ProLens upload keystore, store password and alias in GitHub Actions secrets before rerunning this job. Do not generate an ephemeral or debug key."
+            exit 1
+          fi
+      - name: Download exact verified unsigned AAB from build 189
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/prolens-189"
+          curl --fail --silent --show-error --location --retry 2 \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17709178237/zip" \
+            --output "$RUNNER_TEMP/prolens-189/artifact.zip"
+          cd "$RUNNER_TEMP/prolens-189"
+          echo '5863307d6fb80885d06003d6c71ceff4306159210fc2ded20822e92ca9877a21  artifact.zip' | sha256sum --check
+          python3 - <<'PY'
+          import pathlib, re, shutil, zipfile
+          with zipfile.ZipFile('artifact.zip') as outer:
+              entries = [entry for entry in outer.infolist() if not entry.is_dir()]
+              if len(entries) != 1 or not entries[0].filename.endswith('.aab'):
+                  raise SystemExit('Expected exactly one unsigned AAB')
+              with outer.open(entries[0]) as src, open('unsigned.aab', 'wb') as dst:
+                  shutil.copyfileobj(src, dst)
+          with zipfile.ZipFile('unsigned.aab') as aab:
+              names = aab.namelist()
+              if 'BundleConfig.pb' not in names or 'base/manifest/AndroidManifest.xml' not in names:
+                  raise SystemExit('Invalid Android App Bundle')
+              if any(re.fullmatch(r'META-INF/[^/]+\.(SF|RSA|DSA|EC)', n, re.I) for n in names):
+                  raise SystemExit('Unexpected existing signature')
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Sign exact build and verify the upload certificate
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.PROLENS_UPLOAD_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.PROLENS_UPLOAD_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.PROLENS_UPLOAD_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.PROLENS_UPLOAD_KEY_ALIAS }}
+          EXPECTED_CERT_SHA256: ${{ vars.PROLENS_UPLOAD_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$RUNNER_TEMP/prolens-189"
+          key="$(mktemp "$RUNNER_TEMP/prolens-keystore.XXXXXXXX")"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$key"
+          unset KEYSTORE_B64
+          export KEY_PASSWORD="${KEY_PASSWORD:-$STORE_PASSWORD}"
+          keytool -exportcert -keystore "$key" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" > "$work/upload-cert.der"
+          cert="$(sha256sum "$work/upload-cert.der" | cut -d' ' -f1)"
+          if [[ -n "$EXPECTED_CERT_SHA256" ]]; then
+            expected="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+            [[ "$expected" == "$cert" ]] || { echo "::error::Upload certificate does not match the registered fingerprint"; exit 1; }
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/signed"
+          signed="$GITHUB_WORKSPACE/signed/ProLensAI-1.0-rc6-189-1-SIGNED.aab"
+          jarsigner -keystore "$key" -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD \
+            -digestalg SHA-256 -signedjar "$signed" "$work/unsigned.aab" "$KEY_ALIAS"
+          unset STORE_PASSWORD KEY_PASSWORD KEY_ALIAS
+          LC_ALL=C jarsigner -verify "$signed" > "$work/signature-verification.txt"
+          grep -q '^jar verified\.$' "$work/signature-verification.txt"
+          # Verify the signer of every non-signature entry, rather than only trusting the summary.
+          cat > "$work/VerifyBundle.java" <<'JAVA'
+          import java.io.*;
+          import java.security.*;
+          import java.util.*;
+          import java.util.jar.*;
+          public class VerifyBundle {
+            public static void main(String[] args) throws Exception {
+              byte[] buffer = new byte[65536];
+              int checked = 0;
+              try (JarFile jar = new JarFile(args[0], true)) {
+                for (JarEntry entry : Collections.list(jar.entries())) {
+                  if (entry.isDirectory()) continue;
+                  String name = entry.getName().toUpperCase(Locale.ROOT);
+                  if (name.equals("META-INF/MANIFEST.MF") ||
+                      name.matches("META-INF/[^/]+\\.(SF|RSA|DSA|EC)") ||
+                      name.matches("META-INF/SIG-[^/]+")) continue;
+                  try (InputStream in = jar.getInputStream(entry)) {
+                    while (in.read(buffer) != -1) {}
+                  }
+                  CodeSigner[] signers = entry.getCodeSigners();
+                  if (signers == null || signers.length != 1)
+                    throw new SecurityException("Missing or unexpected signer: " + entry.getName());
+                  byte[] cert = signers[0].getSignerCertPath().getCertificates().get(0).getEncoded();
+                  String actual = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(cert));
+                  if (!args[1].equals(actual)) throw new SecurityException("Wrong signer");
+                  checked++;
+                }
+              }
+              if (checked == 0) throw new SecurityException("Empty bundle");
+              System.out.println("Verified signed bundle entries: " + checked);
+            }
+          }
+          JAVA
+          java "$work/VerifyBundle.java" "$signed" "$cert"
+          cp "$work/upload-cert.der" "$GITHUB_WORKSPACE/signed/prolens-upload-certificate.der"
+          (cd "$GITHUB_WORKSPACE/signed" && sha256sum *.aab > SHA256SUMS.txt)
+          printf '### ProLens signed build 189\nUpload certificate SHA-256: `%s`\n' "$cert" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProLensAI-SIGNED-release-bundle-189-1
+          path: signed/
+          if-no-files-found: error
