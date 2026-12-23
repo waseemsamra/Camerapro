@@ -41,3 +41,25 @@ All are P0 for the feature concerned; mark pass only after observing the stated 
 
 ## Release decision
 No-go for public release while physical QA, paid provider QA, signing, privacy/deletion or Play review is unresolved. Do not call an implemented but unverified function working. No production deployment was made from the QA branch.
+
+## Live production API smoke test — 24 December 2026, Dubai time (16/16 PASS)
+Anonymous HTTPS requests to the existing Railway production endpoint. No authentication credentials, real account data, media uploads, paid generations, purchase tokens or wallet transfers were sent. Negative POST cases use intentionally invalid payloads that must be rejected before mutation. These checks verify live reachability and rejection, not successful authenticated workflows.
+
+| Case | Method / route | Expected and observed |
+|---|---|---|
+| API01 | GET /health | 200, status ok, AI enabled |
+| API02 | GET /v1/account/summary | 401 |
+| API03 | GET /v1/account/readiness | 401 |
+| API04 | GET /v1/style/account/status | 401 |
+| API05 | GET /v1/video/config | 401 |
+| API06 | GET /v1/video/history | 401 |
+| API07 | GET /v1/filters/catalog | 401 |
+| API08 | GET /v1/payments/config | 401 |
+| API09 | GET /v1/market/config | 401 |
+| API10 | GET /v1/social/status | 401 |
+| API11 | POST /v1/account/login, invalid blank credentials | 400 |
+| API12 | POST /v1/video/quote, no session | 401 |
+| API13 | POST /v1/wardrobe/add, no session | 401 |
+| API14 | POST /v1/filters/buy, no session | 401 |
+| API15 | POST /v1/payments/verify, no session | 401 |
+| API16 | POST /v1/market/transfer, no session | 401 |
