@@ -29,7 +29,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Run payment, marketplace and social backend unit tests
+      - name: Prepare FFmpeg for offline media QA
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+      - name: Run backend and video media tests
         run: python3 -m unittest discover -s server -p 'test_*_api.py'
       - run: gradle :app:assembleDebug --no-daemon
         env:
@@ -44,28 +50,29 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
 
-      - name: Build unsigned release bundle
-        if: github.ref_name == 'play-release-v5'
-        run: gradle :app:bundleRelease --no-daemon
-      - name: Upload unsigned bundle for validation only
-        if: github.ref_name == 'play-release-v5'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ProLensAI-UNSIGNED-release-bundle-${{ github.run_number }}-${{ github.run_attempt }}
-          path: app/build/outputs/bundle/release/*.aab
-          if-no-files-found: error
+      - name: Build unsigned release bundle and APK
+        if: github.ref_name == 'play-release-v5' || github.ref_name == 'launch-validation-v1'
+        run: gradle :app:bundleRelease :app:assembleRelease --no-daemon
+        env:
+          PROLENS_ACCOUNT_BASE_URL: ${{ vars.PROLENS_ACCOUNT_BASE_URL }}
       - name: Verify 16 KB native library alignment
-        if: github.ref_name == 'play-release-v5'
+        if: github.ref_name == 'play-release-v5' || github.ref_name == 'launch-validation-v1'
         shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           "$SDK_ROOT/build-tools/36.0.0/zipalign" -c -P 16 -v 4 app/build/outputs/apk/debug/app-debug.apk
+          RELEASE_APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$RELEASE_APK"
+          "$SDK_ROOT/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$RELEASE_APK"
+          "$SDK_ROOT/build-tools/36.0.0/aapt" dump badging "$RELEASE_APK" > release-badging.txt
+          grep -q "package: name='com.prolens.ai'" release-badging.txt
+          grep -q "targetSdkVersion:'36'" release-badging.txt
           python3 - <<'PY'
           import glob, struct, zipfile
           errors = []
           seen = 0
-          for path in ['app/build/outputs/apk/debug/app-debug.apk', *glob.glob('app/build/outputs/bundle/release/*.aab')]:
+          for path in ['app/build/outputs/apk/debug/app-debug.apk', *glob.glob('app/build/outputs/apk/release/*.apk'), *glob.glob('app/build/outputs/bundle/release/*.aab')]:
               with zipfile.ZipFile(path) as archive:
                   for name in archive.namelist():
                       if not name.endswith('.so') or not any('/'+abi+'/' in name for abi in ('arm64-v8a','x86_64')):
@@ -92,3 +99,11 @@ jobs:
           if errors:
               raise SystemExit('16 KB alignment check failed; review native dependencies')
           PY
+
+      - name: Upload unsigned bundle for validation only
+        if: github.ref_name == 'play-release-v5' || github.ref_name == 'launch-validation-v1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProLensAI-UNSIGNED-release-bundle-${{ github.run_number }}-${{ github.run_attempt }}
+          path: app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
