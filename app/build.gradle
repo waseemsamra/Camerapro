@@ -6,10 +6,16 @@ android {
  compileSdk 36
  defaultConfig { applicationId 'com.prolens.ai'; minSdk 29; targetSdk 36; versionCode (System.getenv('GITHUB_RUN_NUMBER') ? 1000 + System.getenv('GITHUB_RUN_NUMBER').toInteger() * 100 + (System.getenv('GITHUB_RUN_ATTEMPT') ?: '1').toInteger() : 12); versionName (System.getenv('GITHUB_RUN_NUMBER') ? "1.0-rc6.${System.getenv('GITHUB_RUN_NUMBER')}.${System.getenv('GITHUB_RUN_ATTEMPT') ?: '1'}" : '1.0-rc6') }
  defaultConfig { buildConfigField 'String', 'ACCOUNT_BASE_URL', '"' + accountBase + '"' }
+ defaultConfig { testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
  buildFeatures { buildConfig true }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
+ androidTestImplementation 'androidx.test:core:1.6.1'
+ androidTestImplementation 'androidx.test:runner:1.6.2'
+ androidTestImplementation 'androidx.test:rules:1.6.1'
+ androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+ androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
  implementation 'androidx.media3:media3-transformer:1.8.0'
  implementation 'androidx.media3:media3-effect:1.8.0'
  implementation 'com.android.billingclient:billing:8.3.0'

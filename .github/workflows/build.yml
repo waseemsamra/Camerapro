@@ -40,6 +40,9 @@ jobs:
       - run: gradle :app:assembleDebug --no-daemon
         env:
           PROLENS_ACCOUNT_BASE_URL: ${{ vars.PROLENS_ACCOUNT_BASE_URL }}
+      - name: Compile video picker regression tests
+        if: github.ref_name == 'video-gallery-fix-v1'
+        run: gradle :app:assembleDebugAndroidTest --no-daemon
       - name: Name APK for this build
         run: |
           mkdir -p dist

@@ -101,6 +101,7 @@ public class MainActivity extends ComponentActivity {
  auto.setOnClickListener(v->{if((mode!=0&&mode!=DIRECTOR)||binding||busy||countdown)return;armed=!armed;reset();directorCountdown=0;if(mode==DIRECTOR){directorShotTaken=false;directorAbsentAt=0;directorArmAt=SystemClock.elapsedRealtime();auto.setText(armed?"AI: AUTO":"AI: PAUSED");directorOverlay.invalidate();}else auto.setText(armed?"Auto: ON":"Auto: OFF");});shutter.setOnClickListener(v->timedShot());flip.setOnClickListener(v->{if(!busy&&!binding&&!countdown&&provider!=null){setFill(false);front=!front;if(mode!=DIRECTOR)mode=0;bind();}});
  pinch=new ScaleGestureDetector(this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){@Override public boolean onScale(ScaleGestureDetector d){if(camera!=null){ZoomState z=camera.getCameraInfo().getZoomState().getValue();if(z!=null)zoom(z.getZoomRatio()*d.getScaleFactor());}return true;}});
  preview.setOnTouchListener((v,e)->{pinch.onTouchEvent(e);if(e.getAction()==MotionEvent.ACTION_UP&&camera!=null&&!busy&&!pinch.isInProgress()&&!manualFocusOn){v.performClick();if(mode==DIRECTOR){clearDirector();directorManualUntil=SystemClock.elapsedRealtime()+4000;armed=false;auto.setText("AI: PAUSED");}MeteringPoint p=preview.getMeteringPointFactory().createPoint(e.getX(),e.getY());camera.getCameraControl().startFocusAndMetering(new FocusMeteringAction.Builder(p).setAutoCancelDuration(3,TimeUnit.SECONDS).build());reset();}return true;});
+ if(state!=null){Bundle videoState=state.getBundle("video_picker_state");if(videoState!=null)wardrobe().restoreVideoPicker(videoState);videoResultPending=state.getBoolean("video_picker_result_pending",false);videoPickerResultCode=state.getInt("video_picker_result_code");videoPickerResultData=state.getParcelable("video_picker_result_data");}
  Runnable cameraReady=()->{if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)start();else requestPermissions(new String[]{Manifest.permission.CAMERA},10);};if(state==null)wardrobe().promptSignInOnLaunch(cameraReady);else cameraReady.run();}
  @Override public void onRequestPermissionsResult(int code,String[] p,int[] result){super.onRequestPermissionsResult(code,p,result);if(code==10){if(result.length>0&&result[0]==PackageManager.PERMISSION_GRANTED)start();else status.setText("Camera permission required");}}
  private void start(){var future=ProcessCameraProvider.getInstance(this);future.addListener(()->{try{if(!isDestroyed()){provider=future.get();bind();var ef=ExtensionsManager.getInstanceAsync(this,provider);ef.addListener(()->{try{if(!isDestroyed())extensions=ef.get();}catch(Exception ignored){}},ContextCompat.getMainExecutor(this));}}catch(Exception e){status.setText("Camera unavailable");}},ContextCompat.getMainExecutor(this));}
@@ -443,12 +444,37 @@ public class MainActivity extends ComponentActivity {
   finally{if(a!=null)a.recycle();if(b!=null)b.recycle();}});
  }
  private WardrobeStudio wardrobeStudio;
+ private boolean videoResultPending;
+ private int videoPickerResultCode;
+ private Intent videoPickerResultData;
  private WardrobeStudio wardrobe(){if(wardrobeStudio==null)wardrobeStudio=new WardrobeStudio(this,studioWorker);return wardrobeStudio;}
  Uri wardrobeLastPhoto(){return lastPhoto;}
  void wardrobeResult(Uri original,Uri result,String name){if(isDestroyed()||isFinishing())return;lastPhoto=result;beautyOriginal=original;beautyResult=result;resultCaption="WARDROBE • "+name;refreshGalleryThumbnail();showBeautyReview(original,result);}
  private void openWardrobe(Uri source){if(busy||binding||countdown||styleBusy)return;armed=false;clearDirector();auto.setText(mode==DIRECTOR?"AI: PAUSED":"Auto: OFF");wardrobe().open(source);}
  private void studioMenu(){if(busy||binding)return;String[] opts={"Edit last captured photo","Import photo from Gallery","Open Studio after capture: "+(autoStudio?"ON":"OFF"),"Auto enhance JPEG copy: "+(autoEnhance?"ON":"OFF"),"Restore clarity on last photo","Camera Benchmark • 4 modes","Clothing library & account"};new android.app.AlertDialog.Builder(this).setTitle("Free Photo Studio").setItems(opts,(d,i)->{if(i==0){if(lastPhoto!=null)openStudio(lastPhoto);else Toast.makeText(this,"Capture or import a photo first",Toast.LENGTH_SHORT).show();}else if(i==1){Intent p=new Intent(Intent.ACTION_OPEN_DOCUMENT);p.setType("image/*");p.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(p,44);}else if(i==2){autoStudio=!autoStudio;Toast.makeText(this,autoStudio?"Studio opens after capture":"Studio is manual",Toast.LENGTH_SHORT).show();}else if(i==5){confirmBenchmark();}else if(i==6){openWardrobe(null);}else if(i==4){if(lastPhoto!=null)restoreClarity(lastPhoto);else Toast.makeText(this,"Capture a JPEG photo first",Toast.LENGTH_SHORT).show();}else{autoEnhance=!autoEnhance;Toast.makeText(this,autoEnhance?"Enhanced JPEG copy enabled (original retained)":"Automatic enhancement off",Toast.LENGTH_SHORT).show();}}).show();}
- @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(result==RESULT_OK&&data!=null&&data.getData()!=null){if(request==44)openStudio(data.getData());else if(request==45)showStyles(data.getData());else if(request==WardrobeStudio.PICK_GARMENT||request==WardrobeStudio.PICK_PORTRAIT||request==WardrobeStudio.PICK_FILTER||request==VideoWardrobeStudio.PICK_VIDEO)wardrobe().onPicked(request,data.getData());}}
+ @Override protected void onActivityResult(int request,int result,Intent data){
+  super.onActivityResult(request,result,data);
+  if(request==VideoWardrobeStudio.PICK_VIDEO){
+   // Deliver the result after the activity resumes. Gallery can return ClipData instead of data.
+   videoResultPending=true;videoPickerResultCode=result;videoPickerResultData=data;
+   if(getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))getWindow().getDecorView().post(this::deliverVideoPickerResult);
+   return;
+  }
+  if(result==RESULT_OK&&data!=null&&data.getData()!=null){if(request==44)openStudio(data.getData());else if(request==45)showStyles(data.getData());else if(request==WardrobeStudio.PICK_GARMENT||request==WardrobeStudio.PICK_PORTRAIT||request==WardrobeStudio.PICK_FILTER)wardrobe().onPicked(request,data.getData());}
+ }
+ @Override protected void onPostResume(){super.onPostResume();if(videoResultPending)getWindow().getDecorView().post(this::deliverVideoPickerResult);}
+ private void deliverVideoPickerResult(){
+  if(!videoResultPending||isFinishing()||isDestroyed()||!getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))return;
+  Intent data=videoPickerResultData;int result=videoPickerResultCode;videoResultPending=false;videoPickerResultData=null;
+  Uri uri=VideoWardrobeStudio.selectedVideo(result,data);
+  if(uri==null){wardrobe().videoPickerUnavailable(result==RESULT_OK);return;}
+  wardrobe().onPicked(VideoWardrobeStudio.PICK_VIDEO,uri);
+ }
+ @Override protected void onSaveInstanceState(Bundle out){
+  super.onSaveInstanceState(out);
+  if(wardrobeStudio!=null)out.putBundle("video_picker_state",wardrobeStudio.saveVideoPicker());
+  out.putBoolean("video_picker_result_pending",videoResultPending);out.putInt("video_picker_result_code",videoPickerResultCode);out.putParcelable("video_picker_result_data",videoPickerResultData);
+ }
  private SeekBar slider(LinearLayout panel,String label,int max,int init){TextView t=text(label,13);panel.addView(t);SeekBar bar=new SeekBar(this);bar.setMax(max);bar.setProgress(init);panel.addView(bar);return bar;}
  private static final String[][] STYLE_PACKS={
  {"natural","Natural Beauty","Flattering light • true-to-life portrait"},

@@ -7,6 +7,9 @@ import android.content.Intent;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Handler;
+import android.os.Bundle;
+import android.app.Activity;
+import android.database.Cursor;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.util.Base64;
@@ -50,18 +53,51 @@ final class VideoWardrobeStudio {
  private boolean alive(){return !host.isFinishing()&&!host.isDestroyed();}
  private void message(String title,String msg){if(alive())new AlertDialog.Builder(host).setTitle(title).setMessage(msg).setPositiveButton("OK",null).show();}
  private static String error(Exception ex){return ex.getMessage()==null?"Unable to complete the request":ex.getMessage();}
- private void askPicker(String id,String name){if(busy||!alive())return;outfitId=id;outfitName=name;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("video/*");i.addCategory(Intent.CATEGORY_OPENABLE);host.startActivityForResult(i,PICK_VIDEO);}
+ Bundle savePicker(){Bundle b=new Bundle();b.putString("outfit_id",outfitId);b.putString("outfit_name",outfitName);return b;}
+ void restorePicker(Bundle b){outfitId=b.getString("outfit_id");outfitName=b.getString("outfit_name");}
+ static Uri selectedVideo(int result,Intent data){
+  if(result!=Activity.RESULT_OK||data==null)return null;
+  Uri uri=data.getData();
+  if(uri==null&&data.getClipData()!=null&&data.getClipData().getItemCount()>0)uri=data.getClipData().getItemAt(0).getUri();
+  return uri!=null&&("content".equals(uri.getScheme())||"file".equals(uri.getScheme()))?uri:null;
+ }
+ void pickerUnavailable(boolean missing){if(!alive())return;new AlertDialog.Builder(host).setTitle(missing?"Video not received":"No video selected").setMessage(missing?"Gallery did not return a readable clip. Select it again from Downloads, Files or Gallery.":"Select a complete 3–30 second video to continue. Nothing has been uploaded.").setPositiveButton("Choose video",(d,k)->askPicker(outfitId,outfitName)).setNegativeButton("Close",null).show();}
+ private void askPicker(String id,String name){
+  if(!alive())return;
+  if(busy){message("Video wardrobe","A video is already being checked. Please wait.");return;}
+  outfitId=id;outfitName=name;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("video/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+  try{host.startActivityForResult(i,PICK_VIDEO);}catch(android.content.ActivityNotFoundException ex){message("Video picker unavailable","Open your Files app and make sure a video is available, then try again.");}
+ }
  void choose(String id,String name){
   if(busy||!alive())return;
   new AlertDialog.Builder(host).setTitle("AI Video Wardrobe").setItems(new String[]{id==null?"Choose full video • custom outfit":"Choose full video • "+name,"My video jobs"},(d,which)->{if(which==0)askPicker(id,name);else history();}).setNegativeButton("Cancel",null).show();
  }
  private static long duration(MainActivity host,Uri uri)throws Exception{
-  try(MediaMetadataRetriever r=new MediaMetadataRetriever()){r.setDataSource(host,uri);String s=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);if(s==null)throw new IOException("Unreadable video duration");return Long.parseLong(s);}
+  // Gallery and cloud document providers differ: try metadata, then a real decoder.
+  try(Cursor c=host.getContentResolver().query(uri,new String[]{MediaStore.Video.Media.DURATION},null,null,null)){
+   if(c!=null&&c.moveToFirst()&&!c.isNull(0)){long ms=c.getLong(0);if(ms>0)return ms;}
+  }catch(RuntimeException ignored){}
+  try(MediaMetadataRetriever r=new MediaMetadataRetriever()){r.setDataSource(host,uri);String s=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);if(s==null)throw new IOException("Unable to read video duration. Download the clip locally or select another video.");return Long.parseLong(s);}
+ }
+ private void selectionError(String detail,String id,String name){
+  if(!alive())return;
+  new AlertDialog.Builder(host).setTitle("Video not ready").setMessage(detail+"\nNo video was uploaded or charged.").setPositiveButton("Choose another clip",(d,k)->askPicker(id,name)).setNeutralButton("My jobs",(d,k)->history()).setNegativeButton("Close",null).show();
  }
  void picked(Uri source){
-  if(busy||!alive())return;
+  if(!alive())return;
+  if(busy){message("Video wardrobe","Another video request is already running. Wait for it to finish.");return;}
   final String id=outfitId,name=outfitName;busy=true;
-  worker.execute(()->{try{long ms=duration(host,source);if(ms<3000||ms>30000)throw new IOException("Choose a complete 3–30 second video. Longer videos are not trimmed automatically.");JSONObject config=api.request("/v1/video/config",null);if(!config.optBoolean("enabled"))throw new IOException("AI Video Wardrobe is not activated on the server yet.");main.post(()->{busy=false;if(alive())form(source,ms,id,name);});}catch(Exception ex){main.post(()->{busy=false;message("Video wardrobe",error(ex));});}});
+  ProgressDialog checking=ProgressDialog.show(host,"AI Video Wardrobe","Checking your selected video and server access…",true,false);
+  worker.execute(()->{
+   try{
+    JSONObject config=api.request("/v1/video/config",null);if(!config.optBoolean("enabled"))throw new IOException("AI Video Wardrobe is not activated for this account.");
+    long ms=duration(host,source);if(ms<3000||ms>30000)throw new IOException("Choose a complete 3–30 second video. Selected clip is "+String.format(java.util.Locale.US,"%.1f",ms/1000.0)+" seconds. Longer clips are not trimmed automatically.");
+    main.post(()->{busy=false;if(alive()){checking.dismiss();form(source,ms,id,name);}});
+   }catch(Exception|OutOfMemoryError ex){
+    final String detail=ex.getMessage()==null?"The selected clip could not be read. Try a local MP4 recording.":ex.getMessage();
+    main.post(()->{busy=false;if(alive()){checking.dismiss();selectionError(detail,id,name);}});
+   }
+  });
  }
  private void form(Uri source,long ms,String id,String name){
   LinearLayout l=new LinearLayout(host);l.setOrientation(1);int pad=(int)(18*host.getResources().getDisplayMetrics().density);l.setPadding(pad,pad,pad,pad);

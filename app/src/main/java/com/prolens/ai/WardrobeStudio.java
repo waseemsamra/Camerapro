@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.os.Bundle;
 import android.util.Base64;
 import android.view.View;
 import android.widget.*;
@@ -36,7 +37,10 @@ final class WardrobeStudio {
  private volatile boolean running=false;
  private Uri portrait;
  private VideoWardrobeStudio videoWardrobe;
- @androidx.media3.common.util.UnstableApi private VideoWardrobeStudio videoWardrobe(){if(videoWardrobe==null)videoWardrobe=new VideoWardrobeStudio(host,worker,(path,body)->api(path,body),()->{ensureSession();return access;});return videoWardrobe;}
+ @androidx.media3.common.util.UnstableApi private VideoWardrobeStudio videoWardrobe(){if(videoWardrobe==null)videoWardrobe=new VideoWardrobeStudio(host,worker,(path,body)->styleSessionRequest(path,body),()->{ensureSession();return access;});return videoWardrobe;}
+ Bundle saveVideoPicker(){return videoWardrobe==null?null:videoWardrobe.savePicker();}
+ void restoreVideoPicker(Bundle state){if(state!=null)videoWardrobe().restorePicker(state);}
+ void videoPickerUnavailable(boolean missing){videoWardrobe().pickerUnavailable(missing);}
  private String pendingId,pendingName;
  private int offset=0;
  private String filter="All";
