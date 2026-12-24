@@ -476,16 +476,7 @@ public class MainActivity extends ComponentActivity {
   out.putBoolean("video_picker_result_pending",videoResultPending);out.putInt("video_picker_result_code",videoPickerResultCode);out.putParcelable("video_picker_result_data",videoPickerResultData);
  }
  private SeekBar slider(LinearLayout panel,String label,int max,int init){TextView t=text(label,13);panel.addView(t);SeekBar bar=new SeekBar(this);bar.setMax(max);bar.setProgress(init);panel.addView(bar);return bar;}
- private static final String[][] STYLE_PACKS={
- {"natural","Natural Beauty","Flattering light • true-to-life portrait"},
- {"luxury","Luxury CEO","Tailored wardrobe • premium editorial"},
- {"glow","Influencer Glow","Radiant natural beauty • creator portrait"},
- {"timeless","Timeless Beauty","Refreshed appearance • natural texture"},
- {"fashion","Fashion Icon","Elegant wardrobe • editorial finish"},
- {"cinematic","Celebrity Look","Cinematic light • studio portrait"},
- {"arabian","Arabian Elegance","Sophisticated modest fashion • luxury"},
- {"travel","Travel Luxury","Resort-inspired outfit and surroundings"}
- };
+ private static final String[][] STYLE_PACKS=StyleCatalog.PACKS;
  private void openStyleHome(){
   if(busy||binding||countdown||styleBusy)return;armed=false;clearDirector();auto.setText(mode==DIRECTOR?"AI: PAUSED":"Auto: OFF");
   if(lastPhoto!=null){showStyles(lastPhoto.equals(beautyResult)&&beautyOriginal!=null?beautyOriginal:lastPhoto);return;}pickStylePhoto();
@@ -497,19 +488,53 @@ public class MainActivity extends ComponentActivity {
   android.app.Dialog dialog=new android.app.Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
   LinearLayout sheet=new LinearLayout(this);sheet.setOrientation(1);sheet.setBackgroundColor(INK);sheet.setPadding(dp(18),dp(18),dp(18),dp(18));
   TextView brand=hubText("PROLENS AI  /  STYLE STUDIO",11,GOLD,true);brand.setLetterSpacing(.1f);sheet.addView(brand);
-  TextView title=hubText("Discover your signature style",24,Color.WHITE,true);title.setPadding(0,dp(8),0,dp(5));sheet.addView(title);
-  TextView sub=hubText("Choose a look. Your original stays unchanged.",13,MUTED,false);sheet.addView(sub);
+  TextView title=hubText("Style Studio",24,Color.WHITE,true);title.setPadding(0,dp(8),0,dp(5));sheet.addView(title);
+  TextView sub=hubText(STYLE_PACKS.length+" AI styles • free local photo finishes",13,MUTED,false);sheet.addView(sub);
   LinearLayout bar=controlRow(sheet);Button importPhoto=button(bar,"Choose photo"),close=button(bar,"Close");importPhoto.setOnClickListener(v->{dialog.dismiss();pickStylePhoto();});close.setOnClickListener(v->dialog.dismiss());
   LinearLayout wardrobeRow=controlRow(sheet);Button wardrobeButton=button(wardrobeRow,"Clothing library");wardrobeButton.setTextColor(GOLD);wardrobeButton.setOnClickListener(v->{dialog.dismiss();openWardrobe(source);});
 
   ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(1);scroll.addView(body,new ScrollView.LayoutParams(-1,-2));sheet.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-  hubSection(body,"GENERATIVE AI • FULL TRANSFORMATIONS");
-  TextView info=hubText(styleVerified?"Cloud AI ready. Choose a theme to transform your photo.":"Use your ProLens account for cloud photo transformations. No upload without approval.",12,MUTED,false);info.setPadding(dp(4),0,dp(4),dp(8));body.addView(info);
-  LinearLayout styleRow=null;int styleIndex=0;for(String[] pack:STYLE_PACKS){if(styleIndex%2==0){styleRow=new LinearLayout(this);styleRow.setOrientation(0);body.addView(styleRow,new LinearLayout.LayoutParams(-1,-2));}styleIndex++;LinearLayout tile=new LinearLayout(this);tile.setOrientation(1);tile.setPadding(dp(12),dp(14),dp(12),dp(14));tile.setMinimumHeight(dp(128));tile.setBackground(ripple(PANEL,0xff34363c,15));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));styleRow.addView(tile,lp);tile.addView(hubText(styleVerified?"CLOUD AI":"STYLE COLLECTION",10,MUTED,true));tile.addView(hubText(pack[1],16,GOLD,true));tile.addView(hubText(pack[2],12,MUTED,false));tile.setFocusable(true);tile.setClickable(true);tile.setOnClickListener(v->{dialog.dismiss();verifyStyleSession(source,pack);});}
-  hubSection(body,"FREE • LOCAL COLOR FINISHES");
+  hubSection(body,"FREE • EDIT ON YOUR DEVICE");
+  TextView freeNote=hubText("Try an instant look without uploading your photo. Your original is kept.",12,MUTED,false);body.addView(freeNote);
   String[] localNames={"Natural Glow","Luxury Editorial","Cinematic","Golden Hour"};int[] looks={1,3,4,11};
-  for(int k=0;k<localNames.length;k++){final int look=looks[k];final String name=localNames[k];Button b=button(hubRow(body),name);b.setOnClickListener(v->{dialog.dismiss();applyLocalStyle(source,look,name);});}
-  dialog.setContentView(sheet);dialog.show();Window window=dialog.getWindow();if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(INK));window.setLayout(-1,-1);window.setStatusBarColor(INK);window.setNavigationBarColor(INK);}
+  LinearLayout freeRow=null;for(int k=0;k<localNames.length;k++){if(k%2==0)freeRow=hubRow(body);final int look=looks[k];final String name=localNames[k];Button button=button(freeRow,name);button.setOnClickListener(v->{dialog.dismiss();applyLocalStyle(source,look,name);});}
+  Button studioButton=button(hubRow(body),"All free photo finishes • live preview");studioButton.setTextColor(GOLD);studioButton.setOnClickListener(v->{dialog.dismiss();openStudio(source);});
+  hubSection(body,"AI STYLE COLLECTION");
+  TextView info=hubText("Cloud transformations require an eligible ProLens account. During testing, access is restricted. No photo is uploaded until you approve.",12,MUTED,false);info.setPadding(dp(4),0,dp(4),dp(8));body.addView(info);
+  EditText search=new EditText(this);search.setSingleLine(true);search.setTextColor(Color.WHITE);search.setHintTextColor(MUTED);search.setTextSize(14);search.setHint("Search AI styles");search.setContentDescription("Search AI style collection");search.setPadding(dp(12),dp(8),dp(12),dp(8));search.setBackground(ripple(PANEL,0xff34363c,12));body.addView(search,new LinearLayout.LayoutParams(-1,dp(44)));
+  HorizontalScrollView categories=new HorizontalScrollView(this);categories.setHorizontalScrollBarEnabled(false);LinearLayout chips=new LinearLayout(this);chips.setOrientation(0);categories.addView(chips,new HorizontalScrollView.LayoutParams(-2,-2));body.addView(categories,new LinearLayout.LayoutParams(-1,-2));
+  TextView count=hubText("",12,MUTED,false);count.setPadding(dp(4),dp(4),dp(4),dp(4));body.addView(count);
+  LinearLayout cards=new LinearLayout(this);cards.setOrientation(1);body.addView(cards,new LinearLayout.LayoutParams(-1,-2));
+  class Browser{
+   String category="All";
+   final Button[] choices=new Button[StyleCatalog.CATEGORIES.length];
+   boolean favorite(String id){return getPreferences(0).getBoolean("ai_style_favorite_"+id,false);}
+   void render(){
+    cards.removeAllViews();String q=search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+    LinearLayout row=null;int n=0;
+    for(String[] pack:STYLE_PACKS){
+     boolean fav=favorite(pack[0]);
+     if(!category.equals("All")&&!(category.equals("Favorites")?fav:category.equals(pack[3])))continue;
+     if(!q.isEmpty()&&!(pack[1]+" "+pack[2]+" "+pack[3]).toLowerCase(java.util.Locale.ROOT).contains(q))continue;
+     if(n%2==0)row=hubRow(cards);n++;
+     LinearLayout tile=new LinearLayout(MainActivity.this);tile.setOrientation(1);tile.setPadding(dp(12),dp(8),dp(12),dp(12));tile.setMinimumHeight(dp(116));tile.setBackground(ripple(PANEL,0xff34363c,15));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(tile,lp);
+     LinearLayout top=new LinearLayout(MainActivity.this);top.setOrientation(0);top.setGravity(Gravity.CENTER_VERTICAL);tile.addView(top,new LinearLayout.LayoutParams(-1,-2));TextView name=hubText(pack[1],15,GOLD,true);top.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+     Button star=button(top,fav?"★":"☆");star.setTextColor(fav?GOLD:MUTED);star.setTextSize(18);star.setLayoutParams(new LinearLayout.LayoutParams(dp(36),dp(40)));star.setContentDescription((fav?"Remove favorite: ":"Favorite: ")+pack[1]);star.setOnClickListener(v->{getPreferences(0).edit().putBoolean("ai_style_favorite_"+pack[0],!favorite(pack[0])).apply();render();});
+     TextView desc=hubText(pack[2],12,MUTED,false);desc.setPadding(0,dp(4),0,0);tile.addView(desc);
+     tile.setFocusable(true);tile.setClickable(true);tile.setContentDescription(pack[1]+". "+pack[2]+". AI transformation.");
+     View.OnClickListener select=v->{dialog.dismiss();verifyStyleSession(source,pack);};tile.setOnClickListener(select);name.setOnClickListener(select);desc.setOnClickListener(select);
+    }
+    if(n%2==1&&row!=null){View filler=new View(MainActivity.this);row.addView(filler,new LinearLayout.LayoutParams(0,1,1));}
+    count.setText(n+" of "+STYLE_PACKS.length+" styles");
+    if(n==0){TextView empty=hubText(category.equals("Favorites")&&q.isEmpty()?"Tap a star on any style to save it here.":"No matching styles. Try a different search or category.",13,MUTED,false);empty.setPadding(dp(10),dp(14),dp(10),dp(14));cards.addView(empty);}
+   }
+   void select(String c){category=c;for(int i=0;i<choices.length;i++){if(choices[i]!=null){boolean chosen=StyleCatalog.CATEGORIES[i].equals(c);choices[i].setTextColor(chosen?INK:Color.WHITE);choices[i].setBackground(ripple(chosen?GOLD:PANEL,0xff34363c,12));}}render();}
+  }
+  Browser browser=new Browser();
+  for(int i=0;i<StyleCatalog.CATEGORIES.length;i++){final String category=StyleCatalog.CATEGORIES[i];Button chip=button(chips,category);chip.setPadding(dp(12),0,dp(12),0);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(42));lp.setMargins(dp(3),dp(6),dp(3),dp(4));chip.setLayoutParams(lp);browser.choices[i]=chip;chip.setOnClickListener(v->browser.select(category));}
+  search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){browser.render();}public void afterTextChanged(android.text.Editable s){}});
+  browser.select("All");sheet.setFocusableInTouchMode(true);sheet.requestFocus();
+  dialog.setContentView(sheet);dialog.show();Window window=dialog.getWindow();if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(INK));window.setLayout(-1,-1);window.setStatusBarColor(INK);window.setNavigationBarColor(INK);window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
  }
  private void applyLocalStyle(Uri source,int look,String name){
   if(styleBusy)return;styleBusy=true;busy=true;status.setText("Applying "+name+" • on-device");shutter.setEnabled(false);flip.setEnabled(false);modeButton.setEnabled(false);
@@ -520,6 +545,7 @@ public class MainActivity extends ComponentActivity {
   android.app.ProgressDialog progress=android.app.ProgressDialog.show(this,"AI Style","Checking your ProLens account…",true,false);
   studioWorker.execute(()->{org.json.JSONObject info=null;Exception failure=null;try{info=account.styleSessionRequest("/v1/style/account/status",null);}catch(Exception e){failure=e;}final org.json.JSONObject ready=info;final Exception error=failure;runOnUiThread(()->{styleBusy=false;progress.dismiss();if(isDestroyed()||isFinishing())return;styleVerified=false;
    if(error!=null){if(WardrobeStudio.sessionExpired(error)){new android.app.AlertDialog.Builder(this).setTitle("Sign in to ProLens").setMessage("Sign in to your account once to access cloud styles.").setPositiveButton("Sign in",(d,k)->account.openAccount()).setNegativeButton("Back",(d,k)->showStyles(source)).show();}else{new android.app.AlertDialog.Builder(this).setTitle("AI Styles").setMessage(error.getMessage()==null?"Cloud service temporarily unavailable.":error.getMessage()).setPositiveButton("Back",(d,k)->showStyles(source)).show();}return;}
+   org.json.JSONArray available=ready.optJSONArray("style_ids");boolean supported=false;if(available!=null)for(int i=0;i<available.length();i++)if(pack[0].equals(available.optString(i))){supported=true;break;}if(!supported){new android.app.AlertDialog.Builder(this).setTitle("AI Style").setMessage("This style is not confirmed by the current server. No photo was uploaded.").setPositiveButton("Back",(d,k)->showStyles(source)).show();return;}
    styleRemaining=ready.optInt("remaining_test_requests",0);styleVerified=ready.optBoolean("ai_enabled")&&ready.optBoolean("key_configured");if(!styleVerified||styleRemaining<=0){new android.app.AlertDialog.Builder(this).setTitle("AI Styles").setMessage(styleVerified?"Your test limit has been reached. No photo was uploaded.":"Cloud styles are currently unavailable.").setPositiveButton("Back",(d,k)->showStyles(source)).show();return;}confirmCloudStyle(source,pack);
   });});
  }

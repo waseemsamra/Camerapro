@@ -1,0 +1,352 @@
+[
+  {
+    "id": "natural",
+    "name": "Natural Beauty",
+    "description": "True-to-life retouch",
+    "category": "Portrait & Beauty",
+    "prompt": "Professional natural retouch only. Neutralize green or orange lighting spill on the face without changing natural complexion. Balance exposure, gently soften temporary blemishes and harsh forehead or under-eye shadows, reduce noise, preserve pores, fine lines, facial hair, hairstyle, clothes, pose, and original background. Reduce distracting eyeglass reflections only where underlying eye detail is visible; do not invent eye detail."
+  },
+  {
+    "id": "glow",
+    "name": "Influencer Glow",
+    "description": "Fresh daylight and radiant skin",
+    "category": "Portrait & Beauty",
+    "prompt": "Create a polished lifestyle creator portrait with soft flattering daylight, radiant natural skin, contemporary elegant styling, realistic hair detail, and an unobtrusive lifestyle backdrop. No exaggerated makeup or skin lightening. Preserve recognizable features and complexion."
+  },
+  {
+    "id": "timeless",
+    "name": "Timeless Beauty",
+    "description": "Refreshed, authentic portrait",
+    "category": "Portrait & Beauty",
+    "prompt": "Create a naturally refreshed portrait with flattering soft lighting, gentle forehead and under-eye line softening, and realistic skin texture. Retain recognizable age, distinctive features, hair color, and existing clothes. Do not erase permanent marks or dramatically change apparent age."
+  },
+  {
+    "id": "softbox",
+    "name": "Softbox Portrait",
+    "description": "Professional soft studio lighting",
+    "category": "Portrait & Beauty",
+    "prompt": "Relight the existing portrait using a broad diffused softbox, gentle fill, natural catchlights only where consistent with existing eyes, neutral color, and clean detail. Keep the existing clothing, background, and framing."
+  },
+  {
+    "id": "daylight",
+    "name": "Window Light",
+    "description": "Natural afternoon daylight",
+    "category": "Portrait & Beauty",
+    "prompt": "Create the impression of soft directional window daylight in a clean interior; gently balance face and shadows, preserve clothing and pose, keep realistic natural skin texture and true color."
+  },
+  {
+    "id": "clean_portrait",
+    "name": "Clean Portrait",
+    "description": "Balanced exposure and natural texture",
+    "category": "Portrait & Beauty",
+    "prompt": "Produce a clean high-resolution portrait retouch with neutral whites, balanced midtones, subtle contrast, conservative noise reduction, and natural hair and skin detail. Keep the existing clothes, framing, and surroundings."
+  },
+  {
+    "id": "golden_beauty",
+    "name": "Golden Beauty",
+    "description": "Warm flattering sunlight",
+    "category": "Portrait & Beauty",
+    "prompt": "Give the portrait a warm natural sunlit atmosphere with a subtle golden rim, soft face fill, and neutral skin tone; keep the existing outfit and location, preventing orange or yellow skin cast."
+  },
+  {
+    "id": "soft_focus",
+    "name": "Soft Focus",
+    "description": "Gentle depth and airy highlights",
+    "category": "Portrait & Beauty",
+    "prompt": "Use a realistic shallow depth of field, soft highlights, subtle background blur, and crisp facial detail; preserve clothing, expression, eyes, texture, and the subject count."
+  },
+  {
+    "id": "classic_bw",
+    "name": "Classic Monochrome",
+    "description": "Timeless black-and-white portrait",
+    "category": "Portrait & Beauty",
+    "prompt": "Create a refined black-and-white photographic portrait with rich tonal separation, fine film-like grain, balanced shadows, and soft highlights. Keep the existing clothing, composition, surroundings, and facial details."
+  },
+  {
+    "id": "luxury",
+    "name": "Luxury CEO",
+    "description": "Tailored wardrobe and executive editorial",
+    "category": "Fashion & Luxury",
+    "prompt": "Create a premium executive editorial portrait with a beautifully fitted, tasteful tailored suit or sophisticated professional outfit, understated accessories, elegant office or studio environment, soft directional portrait lighting, refined natural grooming, and realistic fabric detail. Preserve the person's original hair color, beard pattern, glasses, distinctive marks, recognizable age, facial proportions, and expression. Reduce distracting glasses glare without changing eye shape."
+  },
+  {
+    "id": "fashion",
+    "name": "Fashion Icon",
+    "description": "Refined fashion editorial",
+    "category": "Fashion & Luxury",
+    "prompt": "Create a sophisticated fashion editorial portrait with tasteful contemporary clothing, realistic tailoring and fabric texture, a refined studio setting, flattering lighting, and natural grooming. Preserve body proportions and facial identity."
+  },
+  {
+    "id": "runway",
+    "name": "Runway Editorial",
+    "description": "Designer-inspired studio styling",
+    "category": "Fashion & Luxury",
+    "prompt": "Style the subject in an elegant contemporary runway-inspired outfit with original unbranded design, realistic tailoring, soft sculptural lighting and a clean neutral fashion set. Maintain the existing pose and body proportions."
+  },
+  {
+    "id": "quiet_luxury",
+    "name": "Quiet Luxury",
+    "description": "Understated tailoring and neutral tones",
+    "category": "Fashion & Luxury",
+    "prompt": "Create a restrained luxury fashion portrait using unbranded beige, charcoal or cream tailoring, premium-looking realistic fabrics, minimal accessories, and restrained architectural surroundings."
+  },
+  {
+    "id": "couture",
+    "name": "Couture Studio",
+    "description": "Sculptural fabric and editorial light",
+    "category": "Fashion & Luxury",
+    "prompt": "Create a sophisticated couture-inspired fashion photograph with original tasteful architectural clothing details and a minimal studio backdrop. Preserve the existing pose, face, body proportions, and natural texture; no brand logos."
+  },
+  {
+    "id": "streetwear",
+    "name": "Urban Street Style",
+    "description": "Contemporary relaxed fashion",
+    "category": "Fashion & Luxury",
+    "prompt": "Dress the subject in tasteful unbranded contemporary streetwear with layered textures and comfortable fit. Set against clean urban architectural details with daylight and natural movement; preserve identity and body shape."
+  },
+  {
+    "id": "minimal_fashion",
+    "name": "Minimalist Fashion",
+    "description": "Clean lines and seamless backdrop",
+    "category": "Fashion & Luxury",
+    "prompt": "Create a minimal fashion editorial with a clean monochromatic outfit, understated lines, and a softly lit seamless neutral studio. Preserve expression and pose; make fabric and drape physically plausible."
+  },
+  {
+    "id": "heritage_fashion",
+    "name": "Heritage Textiles",
+    "description": "Craft-inspired fabric and rich details",
+    "category": "Fashion & Luxury",
+    "prompt": "Style the subject with a tasteful garment featuring original traditional craft-inspired textile details and elegant color harmony. Avoid cultural caricatures, fabricated logos, and changes to identity, body shape, or skin tone."
+  },
+  {
+    "id": "mono_fashion",
+    "name": "Monochrome Fashion",
+    "description": "Black-and-white styling",
+    "category": "Fashion & Luxury",
+    "prompt": "Create an editorial photograph featuring coordinated grayscale unbranded clothing, controlled studio shadows and strong composition. Preserve natural facial geometry, body proportions and expression."
+  },
+  {
+    "id": "cinematic",
+    "name": "Celebrity Look",
+    "description": "Film-inspired lighting, original character",
+    "category": "Cinema & Mood",
+    "prompt": "Create a film-star-inspired cinematic portrait with dramatic but readable soft directional lighting, sophisticated clothing, realistic depth, and a refined backdrop. Do not imitate any specific real person, alter facial proportions, or exaggerate skin texture."
+  },
+  {
+    "id": "noir",
+    "name": "Modern Noir",
+    "description": "Low-key monochrome atmosphere",
+    "category": "Cinema & Mood",
+    "prompt": "Create an elegant low-key monochrome portrait with atmospheric shadows, a restrained edge light, and a tasteful neutral set. Keep facial features legible and outfit appropriate; no imitation of celebrities."
+  },
+  {
+    "id": "golden_hour",
+    "name": "Golden Hour Cinema",
+    "description": "Sunset backlight and warm atmosphere",
+    "category": "Cinema & Mood",
+    "prompt": "Place the scene in a believable golden-hour environment with soft sunset backlight, subtle lens flare if physically plausible, balanced facial exposure and warm but natural colors. Keep the outfit and pose."
+  },
+  {
+    "id": "rainy_city",
+    "name": "Rainy City",
+    "description": "Moody urban reflections",
+    "category": "Cinema & Mood",
+    "prompt": "Create a believable night-city editorial with rain-wet street reflections in the background, soft ambient fill and restrained cool tones. Keep the subject dry and identifiable, retain their pose, and avoid trademark signage."
+  },
+  {
+    "id": "velvet",
+    "name": "Velvet Evening",
+    "description": "Rich studio colors and gentle drama",
+    "category": "Cinema & Mood",
+    "prompt": "Create a refined low-light evening studio portrait using deep velvety burgundy or plum background tones, subtle directional lighting and tasteful formal styling. Preserve recognizable features and true complexion."
+  },
+  {
+    "id": "retro_film",
+    "name": "Retro Film",
+    "description": "Analog-inspired color and subtle grain",
+    "category": "Cinema & Mood",
+    "prompt": "Apply a tasteful retro analog-film aesthetic with gentle highlight rolloff, restrained grain and vintage-inspired warm color palette. Preserve the original outfit, composition, pose, and skin tone."
+  },
+  {
+    "id": "neon_city",
+    "name": "Neon City",
+    "description": "Controlled colored background light",
+    "category": "Cinema & Mood",
+    "prompt": "Create a contemporary neon-lit urban scene with colored rim lighting limited mostly to the background, neutral flattering facial illumination and crisp real detail. Avoid branded signs and preserve true complexion and identity."
+  },
+  {
+    "id": "midnight_blue",
+    "name": "Midnight Blue",
+    "description": "Blue-hour cinematic editorial",
+    "category": "Cinema & Mood",
+    "prompt": "Create a refined blue-hour portrait with a deep cool blue distant background, subtle warm neutral key lighting on the subject, realistic depth, and stylish but understated clothing. Keep facial color natural."
+  },
+  {
+    "id": "cafe_editorial",
+    "name": "Cafe Creator",
+    "description": "Natural coffee-shop editorial",
+    "category": "Lifestyle & Creators",
+    "prompt": "Create a realistic contemporary cafe portrait with clean wood tones, window daylight, an unbranded coffee-shop backdrop, and tasteful casual styling. Preserve facial identity, pose, and natural body shape."
+  },
+  {
+    "id": "podcast",
+    "name": "Podcast Studio",
+    "description": "Creative studio portrait",
+    "category": "Lifestyle & Creators",
+    "prompt": "Create a realistic portrait in a contemporary recording studio with subtle acoustic panels and tasteful warm lighting. If equipment is included, keep it plausible and unbranded; preserve face, pose, and natural anatomy."
+  },
+  {
+    "id": "luxury_lounge",
+    "name": "Luxury Lounge",
+    "description": "Elegant hospitality setting",
+    "category": "Lifestyle & Creators",
+    "prompt": "Create an upscale hotel-lounge portrait with refined furniture, textured decor, soft daylight and tasteful smart-casual styling. No invented venue marks, logos, or altered body proportions."
+  },
+  {
+    "id": "brunch",
+    "name": "Weekend Brunch",
+    "description": "Bright lifestyle editorial",
+    "category": "Lifestyle & Creators",
+    "prompt": "Create a clean relaxed brunch-lifestyle photograph featuring a bright understated cafe environment, airy daylight and tasteful casual clothing. Keep the subject's expression, pose, and natural complexion."
+  },
+  {
+    "id": "home_studio",
+    "name": "Home Creator Studio",
+    "description": "Clean personal branding setup",
+    "category": "Lifestyle & Creators",
+    "prompt": "Create a tasteful creator portrait in an uncluttered home studio with warm neutral colors, softly lit shelves and realistic natural lighting. Preserve clothes, face, pose and body shape."
+  },
+  {
+    "id": "active_lifestyle",
+    "name": "Active Lifestyle",
+    "description": "Fresh athleisure editorial",
+    "category": "Lifestyle & Creators",
+    "prompt": "Create an active-lifestyle portrait with tasteful comfortable unbranded athletic clothing and a bright modern wellness or outdoor setting. Preserve the subject's existing body proportions and natural features; do not slim, enlarge muscles, or change apparent fitness."
+  },
+  {
+    "id": "creator_brand",
+    "name": "Creator Brand",
+    "description": "Clean personal branding portrait",
+    "category": "Lifestyle & Creators",
+    "prompt": "Produce a high-end personal-brand portrait with a simple modern background, polished smart-casual outfit, flattering balanced light and confident natural presence. Preserve expression, anatomy, complexion and age."
+  },
+  {
+    "id": "recording_studio",
+    "name": "Music Studio",
+    "description": "Creative editorial lighting",
+    "category": "Lifestyle & Creators",
+    "prompt": "Create a refined contemporary music-studio editorial with soft warm and cool background illumination, realistic unbranded studio equipment, and tasteful contemporary wardrobe. Maintain existing identity and pose."
+  },
+  {
+    "id": "arabian",
+    "name": "Arabian Elegance",
+    "description": "Modest fashion and refined architecture",
+    "category": "Travel & Culture",
+    "prompt": "Create an elegant luxury portrait with tasteful modest clothing, detailed realistic fabrics, and a contemporary Arabian-inspired architectural backdrop. Preserve the person's original identity and natural complexion, and avoid stereotypes."
+  },
+  {
+    "id": "travel",
+    "name": "Travel Luxury",
+    "description": "Resort-inspired style",
+    "category": "Travel & Culture",
+    "prompt": "Create a refined travel editorial portrait with tasteful resort clothing, a scenic upscale resort background, natural daylight, realistic depth of field, and true-to-life colors."
+  },
+  {
+    "id": "desert_gold",
+    "name": "Desert Gold",
+    "description": "Elegant dunes and sunset",
+    "category": "Travel & Culture",
+    "prompt": "Create an elegant travel portrait at an imagined desert landscape with warm dunes, softly lit sky, realistic wind effects and tasteful comfortable modest travel clothing. Keep true skin tone and pose."
+  },
+  {
+    "id": "skyline",
+    "name": "Dubai Skyline",
+    "description": "Contemporary skyline editorial",
+    "category": "Travel & Culture",
+    "prompt": "Create a sophisticated Dubai-inspired skyline portrait with realistic modern architecture at a distance, soft daylight or twilight and tasteful urban clothing. Do not fabricate brand signage or imply an actual visit; preserve face, pose and complexion."
+  },
+  {
+    "id": "coastal",
+    "name": "Coastal Escape",
+    "description": "Breezy beachside editorial",
+    "category": "Travel & Culture",
+    "prompt": "Create a fresh coastal lifestyle portrait with natural pale sky, realistic sea and soft breeze, tasteful daytime resort clothing and bright neutral facial light. Maintain original identity, natural body shape and expression."
+  },
+  {
+    "id": "mountain",
+    "name": "Mountain Retreat",
+    "description": "Alpine-inspired outdoor portrait",
+    "category": "Travel & Culture",
+    "prompt": "Create a realistic scenic mountain-retreat portrait with layered distant peaks, crisp daylight, tasteful weather-appropriate unbranded clothing and natural colors. Preserve pose, expression and facial identity."
+  },
+  {
+    "id": "botanical",
+    "name": "Botanical Garden",
+    "description": "Greenery and soft daylight",
+    "category": "Travel & Culture",
+    "prompt": "Place the subject in a believable botanical garden with softly defocused foliage and gentle daylight. Preserve their existing clothing and pose; prevent green color spill on facial skin."
+  },
+  {
+    "id": "courtyard",
+    "name": "Heritage Courtyard",
+    "description": "Crafted architecture and natural light",
+    "category": "Travel & Culture",
+    "prompt": "Create a refined portrait with a quiet heritage-inspired courtyard setting, tasteful original architectural patterns, soft indirect daylight and appropriate elegant clothing. Avoid caricatures and preserve identity and complexion."
+  },
+  {
+    "id": "wedding",
+    "name": "Wedding Editorial",
+    "description": "Elegant formal photography",
+    "category": "Celebrations & Business",
+    "prompt": "Create a realistic elegant wedding-inspired studio portrait with tasteful formal attire suited to the subject, soft luminous light and refined neutral floral accents. Do not invent a wedding partner or alter relationship status; preserve all people, facial identity and proportions."
+  },
+  {
+    "id": "pearl",
+    "name": "Pearl Celebration",
+    "description": "Soft ivory and delicate highlights",
+    "category": "Celebrations & Business",
+    "prompt": "Create an elegant occasion portrait in tasteful ivory or muted tones, diffuse luminous photography, subtle decorative accents and refined fabric textures. Preserve recognizable identity, natural skin and existing pose."
+  },
+  {
+    "id": "gala",
+    "name": "Evening Gala",
+    "description": "Red-carpet-inspired formal styling",
+    "category": "Celebrations & Business",
+    "prompt": "Create a sophisticated evening-event fashion portrait with elegant unbranded formalwear, soft flattering flash-style lighting and a clean upscale event backdrop. No fabricated awards, brand names, text or celebrities."
+  },
+  {
+    "id": "festive",
+    "name": "Festive Elegance",
+    "description": "Warm celebratory ambience",
+    "category": "Celebrations & Business",
+    "prompt": "Create a cheerful tasteful celebration portrait with elegant clothing, softly lit decorative details and balanced warm lighting. Avoid assuming a specific religious or cultural holiday; preserve facial identity and body proportions."
+  },
+  {
+    "id": "formal",
+    "name": "Black Tie",
+    "description": "Classic formalwear portrait",
+    "category": "Celebrations & Business",
+    "prompt": "Style the subject for an elegant black-tie occasion in realistic unbranded formal attire and subtle accessories, using refined directional studio light and a simple upscale background."
+  },
+  {
+    "id": "headshot",
+    "name": "Executive Headshot",
+    "description": "Polished business profile",
+    "category": "Celebrations & Business",
+    "prompt": "Create a modern professional profile photograph with understated business clothing, softly diffused neutral background, balanced exposure, and realistic facial texture. Preserve expression, recognizable age, glasses and original facial geometry."
+  },
+  {
+    "id": "conference",
+    "name": "Conference Speaker",
+    "description": "Professional event ambience",
+    "category": "Celebrations & Business",
+    "prompt": "Create a professional portrait in a clean contemporary conference venue with plausible stage or auditorium ambience, tasteful business clothing, no fabricated event logos or text, and natural facial illumination."
+  },
+  {
+    "id": "graduation",
+    "name": "Achievement Portrait",
+    "description": "Refined milestone celebration",
+    "category": "Celebrations & Business",
+    "prompt": "Create an elegant achievement-inspired studio portrait with smart formal clothes and a refined celebratory backdrop. Do not fabricate a diploma, degree, school name, or credentials; maintain all identities and natural proportions."
+  }
+]

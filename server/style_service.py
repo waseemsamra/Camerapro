@@ -23,17 +23,13 @@ import urllib.request
 import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-PROMPT_VERSION = "portrait-v2"
-STYLES = {
-    "natural": "Professional natural retouch only. Neutralize green or orange lighting spill on the face without changing natural complexion. Balance exposure, gently soften temporary blemishes and harsh forehead or under-eye shadows, reduce noise, preserve pores, fine lines, facial hair, hairstyle, clothes, pose, and original background. Reduce distracting eyeglass reflections only where underlying eye detail is visible; do not invent eye detail.",
-    "luxury": "Create a premium executive editorial portrait with a beautifully fitted, tasteful tailored suit or sophisticated professional outfit, understated accessories, elegant office or studio environment, soft directional portrait lighting, refined natural grooming, and realistic fabric detail. Preserve the person's original hair color, beard pattern, glasses, distinctive marks, recognizable age, facial proportions, and expression. Reduce distracting glasses glare without changing eye shape.",
-    "glow": "Create a polished lifestyle creator portrait with soft flattering daylight, radiant natural skin, contemporary elegant styling, realistic hair detail, and an unobtrusive lifestyle backdrop. No exaggerated makeup or skin lightening. Preserve recognizable features and complexion.",
-    "timeless": "Create a naturally refreshed portrait with flattering soft lighting, gentle forehead and under-eye line softening, and realistic skin texture. Retain recognizable age, distinctive features, hair color, and existing clothes. Do not erase permanent marks or dramatically change apparent age.",
-    "fashion": "Create a sophisticated fashion editorial portrait with tasteful contemporary clothing, realistic tailoring and fabric texture, a refined studio setting, flattering lighting, and natural grooming. Preserve body proportions and facial identity.",
-    "cinematic": "Create a film-star-inspired cinematic portrait with dramatic but readable soft directional lighting, sophisticated clothing, realistic depth, and a refined backdrop. Do not imitate any specific real person, alter facial proportions, or exaggerate skin texture.",
-    "arabian": "Create an elegant luxury portrait with tasteful modest clothing, detailed realistic fabrics, and a contemporary Arabian-inspired architectural backdrop. Preserve the person's original identity and natural complexion, and avoid stereotypes.",
-    "travel": "Create a refined travel editorial portrait with tasteful resort clothing, a scenic upscale resort background, natural daylight, realistic depth of field, and true-to-life colors.",
-}
+PROMPT_VERSION = "portrait-v3-50-styles"
+# Single server-owned collection; only display metadata is mirrored in Android.
+from pathlib import Path
+STYLE_CATALOG = json.loads(Path(__file__).with_name("style_catalog.json").read_text(encoding="utf-8"))
+STYLES = {style["id"]: style["prompt"] for style in STYLE_CATALOG}
+if len(STYLE_CATALOG) != 50 or len(STYLES) != 50:
+    raise RuntimeError("Style catalog must contain 50 unique styles")
 IDENTITY = ("Edit the supplied photograph rather than replacing the subject. Preserve the person's "
             "recognizable identity, natural skin tone, facial geometry, eye shape and color, "
             "distinctive marks, expression, natural age, hair and beard color and body proportions. "
@@ -101,7 +97,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.authorize_style_account(): return
             elif not TOKEN or not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + TOKEN):
                 return self.reply(401, {"error": "Unauthorized"})
-            return self.reply(200, {"status": "ok", "ai_enabled": ENABLED, "key_configured": bool(KEY), "model": MODEL, "remaining_test_requests": max(0, MAX_EDITS - used)})
+            return self.reply(200, {"status": "ok", "ai_enabled": ENABLED, "key_configured": bool(KEY), "model": MODEL, "remaining_test_requests": max(0, MAX_EDITS - used), "style_count": len(STYLES), "style_ids": list(STYLES), "prompt_version": PROMPT_VERSION})
         return self.reply(404, {"error": "Not found"})
 
     def do_POST(self):

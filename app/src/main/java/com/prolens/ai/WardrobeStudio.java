@@ -141,7 +141,7 @@ final class WardrobeStudio {
  private void creditCard(LinearLayout l,JSONObject j){LinearLayout card=premiumCard(l);card.setBackground(shape(0xff28231b,0xff695638,18));card.addView(smallLabel("AVAILABLE AI CREDITS",11,GOLD));TextView balance=smallLabel(j.has("credits")&&!j.isNull("credits")?String.format(java.util.Locale.US,"%,d",j.optLong("credits")):"Unavailable",32,GOLD);balance.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);card.addView(balance);card.addView(smallLabel("Membership: "+(j.isNull("paid_until")?"Not active":j.optString("paid_until").startsWith("9999-")?"Permanent access":j.optString("paid_until")),12,FG));}
  void openAccount(){if(!alive()||running)return;accountEntry=true;async("Opening account…",()->{load();return !refresh.isEmpty();},v->{if((Boolean)v)accountHome();else login();});}
  private boolean startupShown=false;
- void promptSignInOnLaunch(Runnable ready){if(!alive()||startupShown)return;startupShown=true;welcomeAnimation(()->{worker.execute(()->{load();boolean missing=refresh.isEmpty();host.runOnUiThread(()->{if(!alive())return;ready.run();if(missing&&!running){accountEntry=true;login();}});});});}
+ void promptSignInOnLaunch(Runnable ready){if(!alive()||startupShown)return;startupShown=true;welcomeAnimation(()->{worker.execute(()->{load();host.runOnUiThread(()->{if(!alive())return;ready.run();});});});}
 
  private void login(){login(false,"");}
  private void login(boolean registering,String previousEmail){
