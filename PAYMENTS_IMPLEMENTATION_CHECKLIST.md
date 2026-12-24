@@ -19,11 +19,11 @@ Do not enable real charges or payouts from this branch. Test wallet credits are 
 1. Create/verify Google Play developer and merchant accounts, agreements and payment profile.
 2. Register com.prolens.ai, use Play App Signing, upload signed AAB to internal test track.
 3. Create one ordinary consumable purchase option per product, quantity one, no preorder or rental:
-   - prolens_credits_100 — proposed AED 9.99
-   - prolens_credits_500 — proposed AED 39.99
-   - prolens_credits_1000 — proposed AED 69.99
-   - prolens_credits_5000 — proposed AED 299.99
-   - prolens_credits_10000 — proposed AED 499.99
+   - prolens_credits_100 — proposed AED 12.99
+   - prolens_credits_500 — proposed AED 54.99
+   - prolens_credits_1000 — proposed AED 99.99
+   - prolens_credits_5000 — proposed AED 449.99
+   - prolens_credits_10000 — proposed AED 849.99
    Prices are proposals; validate AI costs, platform fees and tax before publication.
 4. Create a separate Supabase staging project, apply base wardrobe migrations then payment foundation migration. Verify grants, RLS and duplicate-token behavior. Do not apply or enable test billing in production.
 5. Create a Google Cloud service account with minimum necessary Android Publisher API and Play Console permissions. Store credential JSON only in staging Railway secret variable GOOGLE_PLAY_SERVICE_ACCOUNT_JSON.
@@ -35,8 +35,8 @@ Do not enable real charges or payouts from this branch. Test wallet credits are 
 11. First real transaction only after live readiness: buy smallest package with eligible Etisalat billing, verify Play receipt and exact credit change, then test du on an eligible account. Carrier billing and cards are chosen in Google's checkout, not forced by ProLens. No direct telecom agreement is assumed.
 
 ## IMPLEMENTATION REQUIRED — memberships and marketplace
-- [ ] Define membership plans, entitlement durations and price/margin model.
-- [ ] Implement Google Play subscription product/base plans, server subscription verification, renewal/expiry/cancel/restore and notifications.
+- [x] Proposed Pro monthly AED 19.99 and annual AED 179.99; no included cloud credits. See COMMERCIAL_LAUNCH.md.
+- [x] License-test source: native subscription product/base plans, restore, server verification and staged test entitlement projection.\n- [ ] Run against separate test database and Play Console; implement live RTDN, renewal, cancellation, expiry and refund reconciliation before accepting actual subscriptions.
 - [ ] Move paid cloud style generation off private test token onto authenticated credits; retain local free editing.
 - [ ] Define creator commissions, approved earnings sources, refunds/chargeback holds, fees and terms. No conversion of credits to cash.
 - [ ] Build finance admin with role-based access, audited actions, reconciliations, receipts and reporting.

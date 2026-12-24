@@ -2,6 +2,7 @@
 import hashlib, json, os, urllib.parse, urllib.request, urllib.error
 import wardrobe_api as w
 import payout_api
+import subscription_api
 
 PRODUCTS={"prolens_credits_100":100,"prolens_credits_500":500,"prolens_credits_1000":1000,"prolens_credits_5000":5000,"prolens_credits_10000":10000}
 PACKAGE="com.prolens.ai"
@@ -14,18 +15,20 @@ def enabled(uid):
             and uid in {x.strip() for x in os.getenv("PROLENS_PAYMENT_TEST_USER_IDS","").split(",") if x.strip()})
 def account_hash(uid):
     return hashlib.sha256(uid.encode()).hexdigest()
-def google(path,method="GET"):
+def google_purchase(path,method="GET"):
     try:
         from google.oauth2 import service_account
         from google.auth.transport.requests import Request
         creds=service_account.Credentials.from_service_account_info(json.loads(os.environ["GOOGLE_PLAY_SERVICE_ACCOUNT_JSON"]),scopes=["https://www.googleapis.com/auth/androidpublisher"])
         creds.refresh(Request())
-        req=urllib.request.Request("https://androidpublisher.googleapis.com/androidpublisher/v3/applications/"+PACKAGE+"/purchases/products/"+path,headers={"Authorization":"Bearer "+creds.token},method=method,data=b"" if method=="POST" else None)
+        req=urllib.request.Request("https://androidpublisher.googleapis.com/androidpublisher/v3/applications/"+PACKAGE+"/purchases/"+path,headers={"Authorization":"Bearer "+creds.token,"Content-Type":"application/json"},method=method,data=b"{}" if method=="POST" and path.endswith(":acknowledge") else b"" if method=="POST" else None)
         with urllib.request.urlopen(req,timeout=25) as res:
             raw=res.read(1024*1024)
             return json.loads(raw) if raw else {}
     except Exception:
         raise w.Problem(502,"Google Play verification temporarily unavailable")
+def google(path,method="GET"):
+    return google_purchase("products/"+path,method)
 def handle(h):
     path=urllib.parse.urlsplit(h.path).path
     if not path.startswith("/v1/payments/"): return False
@@ -61,6 +64,8 @@ def handle(h):
                     if google(target).get("consumptionState")!=1: raise
             h.reply(200,{"verified":True,"credits":PRODUCTS[product],"test_purchase":True})
             return True
+        if path.startswith("/v1/payments/subscription/"):
+            return subscription_api.handle(h,uid,path,enabled(uid),google_purchase)
         if path.startswith("/v1/payments/payout/"):
             return payout_api.handle(h,uid,path)
         raise w.Problem(404,"Not found")

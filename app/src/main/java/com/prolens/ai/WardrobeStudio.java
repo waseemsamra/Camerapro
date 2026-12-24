@@ -138,7 +138,7 @@ final class WardrobeStudio {
   tile.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x35ffffff),shape(CARD,0xff383a42,14),null));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);row.addView(tile,lp);tile.addView(smallLabel(title,15,GOLD));tile.addView(smallLabel(sub,12,SOFT));tile.setFocusable(true);tile.setContentDescription(title+", "+sub);tile.setOnClickListener(v->click.run());
  }
- private void creditCard(LinearLayout l,JSONObject j){LinearLayout card=premiumCard(l);card.setBackground(shape(0xff28231b,0xff695638,18));card.addView(smallLabel("AVAILABLE AI CREDITS",11,GOLD));TextView balance=smallLabel(j.has("credits")&&!j.isNull("credits")?String.format(java.util.Locale.US,"%,d",j.optLong("credits")):"Unavailable",32,GOLD);balance.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);card.addView(balance);card.addView(smallLabel("Membership: "+(j.isNull("paid_until")?"Not active":j.optString("paid_until")),12,FG));}
+ private void creditCard(LinearLayout l,JSONObject j){LinearLayout card=premiumCard(l);card.setBackground(shape(0xff28231b,0xff695638,18));card.addView(smallLabel("AVAILABLE AI CREDITS",11,GOLD));TextView balance=smallLabel(j.has("credits")&&!j.isNull("credits")?String.format(java.util.Locale.US,"%,d",j.optLong("credits")):"Unavailable",32,GOLD);balance.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);card.addView(balance);card.addView(smallLabel("Membership: "+(j.isNull("paid_until")?"Not active":j.optString("paid_until").startsWith("9999-")?"Permanent access":j.optString("paid_until")),12,FG));}
  void openAccount(){if(!alive()||running)return;accountEntry=true;async("Opening account…",()->{load();return !refresh.isEmpty();},v->{if((Boolean)v)accountHome();else login();});}
  private boolean startupShown=false;
  void promptSignInOnLaunch(Runnable ready){if(!alive()||startupShown)return;startupShown=true;welcomeAnimation(()->{worker.execute(()->{load();boolean missing=refresh.isEmpty();host.runOnUiThread(()->{if(!alive())return;ready.run();if(missing&&!running){accountEntry=true;login();}});});});}
@@ -172,7 +172,7 @@ final class WardrobeStudio {
  private void accountHome(){async("Loading your account…",()->api("/v1/account/summary",null),res->{JSONObject j=(JSONObject)res;LinearLayout l=pageColumn();heading(l,"Your creative workspace",displayEmail());space(l,16);creditCard(l,j);
   section(l,"YOUR STUDIO");final android.app.Dialog[] holder=new android.app.Dialog[1];
   featurePair(l,"Pro Camera","Capture your next creation",()->holder[0].dismiss(),"My wardrobe","Private & premium outfits",()->{holder[0].dismiss();accountEntry=false;showMenu();});
-  featurePair(l,"Wallet & history","Credits and recent activity",()->{holder[0].dismiss();summary();},"Refresh account","Update your membership",()->{holder[0].dismiss();accountHome();});
+  featurePair(l,"Wallet & history","Credits and recent activity",()->{holder[0].dismiss();summary();},"Plans & pricing","Compare Pro memberships",()->{holder[0].dismiss();plansPage();});
   section(l,"RECENT CREATIONS");JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("Your creations will appear here",14,FG));empty.addView(smallLabel("Explore the wardrobe to create your first outfit.",12,SOFT));}else for(int i=0;i<Math.min(3,history.length());i++){JSONObject g=history.optJSONObject(i);if(g!=null){LinearLayout card=premiumCard(l);card.addView(smallLabel(g.optString("outfit_name","Outfit"),15,FG));card.addView(smallLabel(g.optString("status")+"  •  "+g.optString("created_at"),11,SOFT));}}
   accountButton(l,"AI Video Wardrobe",true,()->{holder[0].dismiss();videoWardrobe().choose(null,null);});
   accountButton(l,"Premium filters • test store",true,()->{holder[0].dismiss();filterStore();});
@@ -305,6 +305,7 @@ final class WardrobeStudio {
  }
  private void summary(){async("Loading your account…",()->api("/v1/account/summary",null),res->{JSONObject j=(JSONObject)res;LinearLayout l=pageColumn();heading(l,"My wallet","Manage your AI credits and membership.");space(l,14);creditCard(l,j);
   final android.app.Dialog[] d=new android.app.Dialog[1];
+  accountButton(l,"Membership plans",true,()->{d[0].dismiss();plansPage();});
   accountButton(l,"Purchase AI credits",true,()->{d[0].dismiss();purchasePage();});
   accountButton(l,"Transfer credits & marketplace",false,()->{d[0].dismiss();marketHome();});
   section(l,"CREATOR EARNINGS");LinearLayout earnings=premiumCard(l);earnings.addView(smallLabel("Payoneer creator earnings • Live not activated",15,FG));earnings.addView(smallLabel("AI credits cannot be converted into cash. Owner-only test withdrawal and provider onboarding are available when the payout pilot is enabled.",12,SOFT));
@@ -315,13 +316,40 @@ final class WardrobeStudio {
   accountButton(l,"Back",true,()->{d[0].dismiss();if(accountEntry)accountHome();else showMenu();});d[0]=premiumPage(l);
  });}
 
+ private void plansPage(){
+  async("Loading membership…",()->styleSessionRequest("/v1/account/summary",null),result->renderPlans((JSONObject)result));
+ }
+ private void renderPlans(JSONObject account){
+  if(!alive())return;LinearLayout l=pageColumn();heading(l,"ProLens memberships","Professional tools for every creator");space(l,12);
+  boolean permanent=account.optString("paid_until","").startsWith("9999-");
+  if(permanent){LinearLayout ownerCard=premiumCard(l);ownerCard.addView(smallLabel("PERMANENT MEMBERSHIP",12,GOLD));ownerCard.addView(smallLabel("Your account already has permanent Pro access. No subscription purchase is needed.",14,FG));}
+  LinearLayout free=premiumCard(l);free.addView(smallLabel("PROLENS FREE",12,GOLD));free.addView(smallLabel("AED 0",28,FG));
+  free.addView(smallLabel("Pro camera • HDR and night capture • basic local filters and editing",13,SOFT));
+  LinearLayout pro=premiumCard(l);pro.setBackground(shape(0xff28231b,0xff695638,18));pro.addView(smallLabel("PROLENS PRO",12,GOLD));pro.addView(smallLabel("Premium fashion wardrobe and shared library",16,FG));
+  pro.addView(smallLabel("Access to eligible paid AI tools as they become available. Cloud image and video generations use separate AI credits; credits are not included in membership.",13,SOFT));
+  Button[] choices=new Button[2];
+  choices[0]=accountButton(pro,"Monthly • AED 19.99 /month (planned)",true,()->{});choices[0].setEnabled(false);
+  choices[1]=accountButton(pro,"Annual • AED 179.99 /year (planned)",false,()->{});choices[1].setEnabled(false);
+  pro.addView(smallLabel("Annual plan saves approximately 25% versus 12 monthly payments. Pricing preview only; Google Play provides actual localized prices when configured.",12,SOFT));
+  TextView state=smallLabel(permanent?"Permanent Pro membership • no charge":"Checking subscription test availability…",13,GOLD);l.addView(state);
+  Button restore=accountButton(l,"Restore test subscription",false,()->{});restore.setEnabled(false);
+  final android.app.Dialog[] d=new android.app.Dialog[1];
+  accountButton(l,"Manage Google Play subscriptions",false,()->{try{host.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://play.google.com/store/account/subscriptions?sku=prolens_pro&package=com.prolens.ai")));}catch(Exception e){Toast.makeText(host,"Open Play Store → Payments & subscriptions.",Toast.LENGTH_LONG).show();}});
+  accountButton(l,"View AI credit packs",false,()->{d[0].dismiss();purchasePage();});
+  l.addView(smallLabel("Auto-renewing membership; manage or cancel via Google Play. Real subscriptions are not activated. Test purchases use Play license-test methods only.",12,SOFT));
+  accountButton(l,"Back to account",false,()->{d[0].dismiss();if(accountEntry)accountHome();else summary();});
+  d[0]=premiumPage(l);
+  if(!permanent){PlaySubscriptionStore store=new PlaySubscriptionStore(host,worker,(path,body)->styleSessionRequest(path,body),state,choices,restore);d[0].setOnDismissListener(x->store.close());store.start();}
+ }
  private void purchasePage(){
   if(!alive())return;LinearLayout l=pageColumn();heading(l,"Purchase AI credits","Secure Google Play checkout • UAE payment methods");space(l,14);
   LinearLayout information=premiumCard(l);information.addView(smallLabel("GOOGLE PLAY BILLING",12,GOLD));information.addView(smallLabel("e& (Etisalat), du and eligible cards may appear in Google's checkout. Carrier eligibility is determined by Google Play.",13,FG));information.addView(smallLabel("To add a carrier: Play Store → profile → Payments & subscriptions → Payment methods. Select du or e& when eligible. License-test checkout only until the Play Console release and verification are approved.",12,SOFT));
   TextView state=smallLabel("Checking implementation status…",13,GOLD);l.addView(state);
   Button[] packages=new Button[PlayCreditStore.AMOUNTS.length];
   section(l,"CREDIT PACKAGES");
-  for(int i=0;i<packages.length;i++){packages[i]=accountButton(l,String.format(java.util.Locale.US,"%,d credits • Price not configured",PlayCreditStore.AMOUNTS[i]),false,()->{});packages[i].setEnabled(false);}
+  String[] launchPrices={"12.99","54.99","99.99","449.99","849.99"};
+  for(int i=0;i<packages.length;i++){packages[i]=accountButton(l,String.format(java.util.Locale.US,"%,d credits • AED %s (planned)",PlayCreditStore.AMOUNTS[i],launchPrices[i]),false,()->{});packages[i].setEnabled(false);}
+  l.addView(smallLabel("Proposed launch usage: AI image wardrobe 40 credits; video wardrobe 20 credits/second at 720p or 30 at 1080p. Current test rates may differ; confirm the actual quote before generation.",12,SOFT));
   l.addView(smallLabel("Prices will be supplied by Google Play. Credits are for digital services only and cannot be withdrawn.",12,SOFT));
   final android.app.Dialog[] d=new android.app.Dialog[1];
   accountButton(l,"Back to wallet",false,()->{d[0].dismiss();summary();});
