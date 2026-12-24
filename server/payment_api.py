@@ -1,6 +1,7 @@
 """Google Play test purchase verification. Real payments and payouts intentionally disabled."""
 import hashlib, json, os, urllib.parse, urllib.request, urllib.error
 import wardrobe_api as w
+import payout_api
 
 PRODUCTS={"prolens_credits_100":100,"prolens_credits_500":500,"prolens_credits_1000":1000,"prolens_credits_5000":5000,"prolens_credits_10000":10000}
 PACKAGE="com.prolens.ai"
@@ -31,7 +32,7 @@ def handle(h):
     try:
         token,uid=w.auth(h)
         if path=="/v1/payments/config" and h.command=="GET":
-            h.reply(200,{"play_test_enabled":enabled(uid),"live_payments_enabled":False,"payouts_enabled":False,"account_id":account_hash(uid),"products":PRODUCTS,"mode":"test_only"})
+            h.reply(200,{"play_test_enabled":enabled(uid),"live_payments_enabled":False,"payouts_enabled":False,"account_id":account_hash(uid),"products":PRODUCTS,"mode":"test_only","checkout_provider":"google_play","uae_payment_methods":["du","e& (Etisalat)","eligible cards"],"creator_payout_provider":"Payoneer"})
             return True
         if path=="/v1/payments/ledger" and h.command=="GET":
             rows=w.call("/rest/v1/prolens_wallet_transactions?select=id,amount,kind,created_at&user_id=eq."+uid+"&order=created_at.desc&limit=50",token)
@@ -60,10 +61,10 @@ def handle(h):
                     if google(target).get("consumptionState")!=1: raise
             h.reply(200,{"verified":True,"credits":PRODUCTS[product],"test_purchase":True})
             return True
-        # IMPLEMENTATION REQUIRED: approved payout provider, KYC, reservation ledger and webhooks.
-        if path.startswith("/v1/payments/payout"):
-            raise w.Problem(503,"Implementation required: withdrawals are not activated")
+        if path.startswith("/v1/payments/payout/"):
+            return payout_api.handle(h,uid,path)
         raise w.Problem(404,"Not found")
     except w.Problem as e: h.reply(e.status,{"error":e.message})
     except (ValueError,TypeError,KeyError,AttributeError): h.reply(400,{"error":"Invalid request"})
     return True
+

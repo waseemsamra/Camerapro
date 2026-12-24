@@ -307,7 +307,7 @@ final class WardrobeStudio {
   final android.app.Dialog[] d=new android.app.Dialog[1];
   accountButton(l,"Purchase AI credits",true,()->{d[0].dismiss();purchasePage();});
   accountButton(l,"Transfer credits & marketplace",false,()->{d[0].dismiss();marketHome();});
-  section(l,"CREATOR EARNINGS");LinearLayout earnings=premiumCard(l);earnings.addView(smallLabel("Real-money earnings • Not activated",15,FG));earnings.addView(smallLabel("AI credits cannot be converted into cash. Creator earnings and withdrawal availability will be shown here after provider approval.",12,SOFT));
+  section(l,"CREATOR EARNINGS");LinearLayout earnings=premiumCard(l);earnings.addView(smallLabel("Payoneer creator earnings • Live not activated",15,FG));earnings.addView(smallLabel("AI credits cannot be converted into cash. Owner-only test withdrawal and provider onboarding are available when the payout pilot is enabled.",12,SOFT));
   accountButton(earnings,"Withdrawal options",false,()->{d[0].dismiss();withdrawalPage();});
   accountButton(l,"Credit transaction history",false,()->{d[0].dismiss();creditHistory();});
   section(l,"GENERATION HISTORY");JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("No generations yet",15,FG));empty.addView(smallLabel("Your outfit generation activity will appear here.",12,SOFT));}
@@ -317,7 +317,7 @@ final class WardrobeStudio {
 
  private void purchasePage(){
   if(!alive())return;LinearLayout l=pageColumn();heading(l,"Purchase AI credits","Secure Google Play checkout • UAE payment methods");space(l,14);
-  LinearLayout information=premiumCard(l);information.addView(smallLabel("GOOGLE PLAY BILLING",12,GOLD));information.addView(smallLabel("e& (Etisalat), du and eligible cards may appear in Google's checkout. Carrier eligibility is determined by Google Play.",13,FG));information.addView(smallLabel("License-test only. Do not pay with real money until live billing is approved.",12,SOFT));
+  LinearLayout information=premiumCard(l);information.addView(smallLabel("GOOGLE PLAY BILLING",12,GOLD));information.addView(smallLabel("e& (Etisalat), du and eligible cards may appear in Google's checkout. Carrier eligibility is determined by Google Play.",13,FG));information.addView(smallLabel("To add a carrier: Play Store → profile → Payments & subscriptions → Payment methods. Select du or e& when eligible. License-test checkout only until the Play Console release and verification are approved.",12,SOFT));
   TextView state=smallLabel("Checking implementation status…",13,GOLD);l.addView(state);
   Button[] packages=new Button[PlayCreditStore.AMOUNTS.length];
   section(l,"CREDIT PACKAGES");
@@ -329,13 +329,62 @@ final class WardrobeStudio {
   PlayCreditStore store=new PlayCreditStore(host,worker,(path,body)->api(path,body),state,packages,()->{if(alive())Toast.makeText(host,"Verified test purchase. Refresh wallet to see balance.",Toast.LENGTH_LONG).show();});
   d[0].setOnDismissListener(x->store.close());store.start();
  }
+ private static String demoUsd(long cents){return String.format(java.util.Locale.US,"USD %,d.%02d",cents/100,cents%100);}
  private void withdrawalPage(){
-  if(!alive())return;LinearLayout l=pageColumn();heading(l,"Creator withdrawals","Implementation required");space(l,12);
-  LinearLayout card=premiumCard(l);card.addView(smallLabel("EARNINGS NOT ACTIVATED",13,GOLD));card.addView(smallLabel("Only eligible real creator earnings may be withdrawn. Purchased or granted AI credits are never cash.",13,FG));
-  section(l,"PAYOUT OPTIONS");
-  for(String[] row:new String[][]{{"UAE bank account • IBAN","Provider onboarding, KYC and payout verification required."},{"Debit card","Only if an approved payout provider supports eligible UAE cards."},{"Credit card","Purchases and eligible original-payment refunds only; not cash withdrawals."}}){LinearLayout tile=premiumCard(l);tile.addView(smallLabel(row[0],15,FG));tile.addView(smallLabel(row[1],12,SOFT));}
-  Button withdraw=accountButton(l,"Request withdrawal • Not activated",true,()->{});withdraw.setEnabled(false);
-  final android.app.Dialog[] d=new android.app.Dialog[1];accountButton(l,"Back to wallet",false,()->{d[0].dismiss();summary();});d[0]=premiumPage(l);
+  async("Checking Payoneer availability…",()->{
+   try{return styleSessionRequest("/v1/payments/payout/config",null);}
+   catch(Exception ex){if(sessionExpired(ex))throw ex;return new JSONObject().put("demo_enabled",false).put("provider_unavailable",true);}
+  },v->renderWithdrawals((JSONObject)v));
+ }
+ private void renderWithdrawals(JSONObject config){
+  if(!alive())return;LinearLayout l=pageColumn();heading(l,"Creator withdrawals","Payoneer • international creator payouts");space(l,12);
+  LinearLayout info=premiumCard(l);info.addView(smallLabel("REAL EARNINGS ONLY",13,GOLD));info.addView(smallLabel("Purchased or granted AI credits cannot be withdrawn. Live payouts require verified creator earnings, eligible Payoneer onboarding and funded settlement.",13,FG));
+  final android.app.Dialog[] d=new android.app.Dialog[1];
+  if(config.optBoolean("demo_enabled")){
+   LinearLayout pilot=premiumCard(l);pilot.addView(smallLabel("OWNER TEST MODE • NO REAL MONEY",12,GOLD));pilot.addView(smallLabel("Test withdrawal requests and approval using isolated sample USD. No real payout will be sent.",13,FG));
+   accountButton(pilot,"Open withdrawal demo",true,()->{d[0].dismiss();payoutDemoPage();});
+   LinearLayout provider=premiumCard(l);provider.addView(smallLabel("PAYONEER SANDBOX",12,GOLD));
+   if(config.optBoolean("provider_sandbox_configured")){
+    provider.addView(smallLabel("Use test Payoneer information only. Complete verification on Payoneer's own page.",12,SOFT));
+    accountButton(provider,"Connect sandbox account",true,()->{d[0].dismiss();connectPayoneerDemo();});
+    accountButton(provider,"Check sandbox account status",false,()->{d[0].dismiss();async("Checking Payoneer…",()->styleSessionRequest("/v1/payments/payout/provider-status",null),x->note("Payoneer sandbox","Provider status: "+((JSONObject)x).optString("status","unknown"),this::withdrawalPage));});
+   }else{provider.addView(smallLabel("Awaiting Payoneer sandbox program credentials. The local withdrawal demo is available.",12,SOFT));}
+  }else{
+   LinearLayout disabled=premiumCard(l);disabled.addView(smallLabel(config.optBoolean("provider_unavailable")?"PAYOUT SERVICE UNAVAILABLE":"LIVE PAYOUTS NOT ACTIVATED",13,GOLD));disabled.addView(smallLabel("Payoneer enrollment and real earnings settlement must be configured before withdrawals can be requested.",12,SOFT));
+  }
+  accountButton(l,"Back to wallet",false,()->{d[0].dismiss();summary();});d[0]=premiumPage(l);
+ }
+ private void connectPayoneerDemo(){
+  new AlertDialog.Builder(host).setTitle("Payoneer sandbox • test information only").setItems(new String[]{"Connect an existing sandbox account","Create a sandbox account"},(d,k)->async("Opening Payoneer sandbox…",()->styleSessionRequest("/v1/payments/payout/registration",new JSONObject().put("existing_account",k==0)),v->{
+   JSONObject j=(JSONObject)v;Uri link=Uri.parse(j.optString("registration_url",""));
+   if(!j.optBoolean("sandbox_only")||!"https".equals(link.getScheme())||!"payouts.sandbox.payoneer.com".equals(link.getHost())||link.getUserInfo()!=null||(link.getPort()!=-1&&link.getPort()!=443)){note("Payoneer","Registration link not confirmed.",this::withdrawalPage);return;}
+   try{host.startActivity(new Intent(Intent.ACTION_VIEW,link));}catch(Exception e){note("Payoneer","No browser is available.",this::withdrawalPage);}
+  })).setNegativeButton("Back",(d,k)->withdrawalPage()).show();
+ }
+ private void payoutDemoPage(){async("Loading demo earnings…",()->styleSessionRequest("/v1/payments/payout/demo",null),v->renderPayoutDemo((JSONObject)v));}
+ private void renderPayoutDemo(JSONObject j){
+  if(!alive())return;if(!j.optBoolean("demo_only")||!"USD".equals(j.optString("currency"))){note("Payout demo","Demo response could not be verified.",this::withdrawalPage);return;}
+  LinearLayout l=pageColumn();heading(l,"Withdrawal demo","Owner only • synthetic funds • no real money");
+  LinearLayout balance=premiumCard(l);balance.addView(smallLabel("AVAILABLE TEST BALANCE",11,GOLD));balance.addView(smallLabel(demoUsd(j.optLong("available_cents")),28,GOLD));balance.addView(smallLabel("Reserved for simulated requests: "+demoUsd(j.optLong("reserved_cents")),12,SOFT));
+  final android.app.Dialog[] d=new android.app.Dialog[1];Button request=accountButton(l,"Request test withdrawal",true,()->{d[0].dismiss();payoutDemoRequest(j.optLong("available_cents"));});request.setEnabled(j.optLong("available_cents")>=100);
+  section(l,"TEST REQUEST HISTORY");JSONArray rows=j.optJSONArray("requests");
+  if(rows==null||rows.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("No test withdrawal requests yet",14,FG));}
+  if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r==null)continue;String id=r.optString("id"),state=r.optString("status");LinearLayout item=premiumCard(l);item.addView(smallLabel(demoUsd(r.optLong("amount_cents")),16,FG));item.addView(smallLabel(state.replace('_',' '),13,GOLD));if("requested".equals(state)){
+   accountButton(item,"Simulate approval",false,()->{d[0].dismiss();reviewPayoutDemo(id,true);});
+   accountButton(item,"Simulate rejection",false,()->{d[0].dismiss();reviewPayoutDemo(id,false);});
+  }}
+  accountButton(l,"Refresh test history",false,()->{d[0].dismiss();payoutDemoPage();});accountButton(l,"Back",false,()->{d[0].dismiss();withdrawalPage();});d[0]=premiumPage(l);
+ }
+ private void payoutDemoRequest(long available){
+  LinearLayout l=column();EditText value=new EditText(host);value.setHint("USD amount, e.g. 10.00");value.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);l.addView(value);l.addView(text("Synthetic USD only. This cannot be transferred to a bank or Payoneer.",13));
+  String id=java.util.UUID.randomUUID().toString();AlertDialog dialog=new AlertDialog.Builder(host).setTitle("Test withdrawal").setView(l).setNegativeButton("Back",(d,k)->payoutDemoPage()).setPositiveButton("Reserve demo funds",null).create();
+  dialog.setOnShowListener(x->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(y->{
+   long cents;try{cents=new java.math.BigDecimal(value.getText().toString().trim()).movePointRight(2).longValueExact();if(cents<100||cents>available||cents>100000)throw new ArithmeticException();}catch(Exception e){value.setError("Enter a valid test amount within your demo balance");return;}
+   dialog.dismiss();async("Reserving test funds…",()->styleSessionRequest("/v1/payments/payout/request",new JSONObject().put("request_id",id).put("amount_cents",cents)),v->renderPayoutDemo((JSONObject)v));
+  }));dialog.show();
+ }
+ private void reviewPayoutDemo(String id,boolean approve){
+  new AlertDialog.Builder(host).setTitle(approve?"Simulate payout approval?":"Simulate payout rejection?").setMessage("This only changes your isolated test ledger. No provider payment will be submitted.").setNegativeButton("Back",(d,k)->payoutDemoPage()).setPositiveButton("Confirm simulation",(d,k)->async("Reviewing demo request…",()->styleSessionRequest("/v1/payments/payout/review",new JSONObject().put("request_id",id).put("approve",approve)),v->renderPayoutDemo((JSONObject)v))).show();
  }
  private void creditHistory(){
   if(!alive())return;LinearLayout l=pageColumn();heading(l,"Credit history","Purchases, grants, generation usage and refunds");TextView state=smallLabel("Loading verified transactions…",12,SOFT);l.addView(state);
