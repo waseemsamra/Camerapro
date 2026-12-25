@@ -1,6 +1,7 @@
 package com.prolens.ai;
 import android.Manifest;
 import android.content.ContentValues;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -19,7 +20,7 @@ import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.face.*;
 import androidx.camera.view.transform.*;
 public class VideoActivity extends ComponentActivity{
- private PreviewView preview;private TextView status;private Button record,quality,flip,back,pause,light;private CheckBox audio;
+ private PreviewView preview;private TextView status;private Button record,quality,flip,back,pause,light,editVideo;private android.net.Uri latestVideo;private CheckBox audio;
  private ProcessCameraProvider provider;private Preview p;private VideoCapture<Recorder> video;private Camera camera;private Recording recording;private boolean front,binding,starting,paused,stopping;private Quality chosen=Quality.FHD;private List<Quality> supported=new ArrayList<>();private int token;
  private ImageAnalysis analysis;private FaceDetector detector;private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
  private TextView director;private View faceOverlay;private android.graphics.RectF faceBox;private android.graphics.RuntimeShader beautyShader;
@@ -73,7 +74,7 @@ public class VideoActivity extends ComponentActivity{
  root.addView(frame,new LinearLayout.LayoutParams(-1,0,1));shotText=new TextView(this);shotText.setTextColor(0xffe5c68c);shotText.setGravity(Gravity.CENTER);shotText.setTextSize(13);shotText.setPadding(dp(8),dp(5),dp(8),dp(5));root.addView(shotText);shotText.setText(creatorType+" • 1/"+shots.length+" • "+shots[0]);
   LinearLayout settings=new LinearLayout(this);root.addView(settings);quality=button(settings,"Quality");flip=button(settings,"Flip");light=button(settings,"Light");scriptButton=button(settings,"Script");scriptButton.setOnClickListener(v->editScript());nextShot=button(settings,"Next shot");nextShot.setOnClickListener(v->{if(locked())return;shotIndex=(shotIndex+1)%shots.length;shotText.setText(creatorType+" • "+(shotIndex+1)+"/"+shots.length+" • "+shots[shotIndex]);});
   audio=new CheckBox(this);audio.setText("Record microphone audio");audio.setTextColor(Color.WHITE);audio.setChecked(false);root.addView(audio);
-  LinearLayout row=new LinearLayout(this);root.addView(row);back=button(row,"Photo");record=button(row,"● Record");pause=button(row,"Pause");pause.setEnabled(false);StudioSafeArea.show(this,root,0xff101114);
+  LinearLayout row=new LinearLayout(this);root.addView(row);back=button(row,"Photo");record=button(row,"● Record");pause=button(row,"Pause");pause.setEnabled(false);editVideo=button(row,"Edit");editVideo.setContentDescription("Edit saved recording or import a video");editVideo.setOnClickListener(v->{if(locked())return;Intent edit=new Intent(this,VideoEditActivity.class);if(latestVideo!=null)edit.setData(latestVideo);edit.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(edit);});StudioSafeArea.show(this,root,0xff101114);
   back.setOnClickListener(v->{if(!locked())finish();});flip.setOnClickListener(v->{if(!locked()&&!binding){front=!front;bind();}});quality.setOnClickListener(v->choose());record.setOnClickListener(v->{if(recording!=null){stopRecording();}else if(!starting&&!stopping&&!binding&&video!=null){if(audio.isChecked()&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},12);else startRecording();}});
   pause.setOnClickListener(v->{if(recording!=null&&!stopping&&!starting){if(paused)recording.resume();else recording.pause();}});light.setOnClickListener(v->{if(camera!=null&&camera.getCameraInfo().hasFlashUnit()){Integer t=camera.getCameraInfo().getTorchState().getValue();camera.getCameraControl().enableTorch(t==null||t!=TorchState.ON);}});
   preview.setOnTouchListener((v,e)->{if(e.getAction()==MotionEvent.ACTION_UP&&camera!=null){v.performClick();manualUntil=android.os.SystemClock.elapsedRealtime()+4000;focusLocked=false;MeteringPoint pt=preview.getMeteringPointFactory().createPoint(e.getX(),e.getY());camera.getCameraControl().startFocusAndMetering(new FocusMeteringAction.Builder(pt).setAutoCancelDuration(3,TimeUnit.SECONDS).build());}return true;});
@@ -118,7 +119,7 @@ public class VideoActivity extends ComponentActivity{
   director.setText((focusLocked?"Face focused":focusPending?"AI focusing":"Face detected")+(beautyPreview?" • beauty preview only":" • original video"));
  }
  private void choose(){if(locked()||binding||supported.isEmpty())return;String[] labels=new String[supported.size()];for(int i=0;i<labels.length;i++)labels[i]=name(supported.get(i));new android.app.AlertDialog.Builder(this).setTitle("Supported recording resolution").setItems(labels,(d,i)->{chosen=supported.get(i);bind();}).show();}
- private void controls(boolean recordingNow){quality.setEnabled(!recordingNow);flip.setEnabled(!recordingNow);back.setEnabled(!recordingNow);audio.setEnabled(!recordingNow);scriptButton.setEnabled(!recordingNow);nextShot.setEnabled(!recordingNow);pause.setEnabled(recordingNow&&!starting&&!stopping);record.setText(recordingNow?"■ Stop":"● Record");}
+ private void controls(boolean recordingNow){quality.setEnabled(!recordingNow);flip.setEnabled(!recordingNow);back.setEnabled(!recordingNow);audio.setEnabled(!recordingNow);scriptButton.setEnabled(!recordingNow);nextShot.setEnabled(!recordingNow);editVideo.setEnabled(!recordingNow);pause.setEnabled(recordingNow&&!starting&&!stopping);record.setText(recordingNow?"■ Stop":"● Record");}
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] grant){super.onRequestPermissionsResult(r,p,grant);if(r==12){if(grant.length>0&&grant[0]==PackageManager.PERMISSION_GRANTED&&video!=null&&!locked())startRecording();else{audio.setChecked(false);status.setText("Microphone denied • tap Record for silent video");}}}
  private void startRecording(){if(video==null||locked())return;starting=true;stopping=false;paused=false;final int id=++token;controls(true);record.setEnabled(false);status.setText("Starting video");
   try{ContentValues v=new ContentValues();v.put(MediaStore.Video.Media.DISPLAY_NAME,"ProLens_Video_"+System.currentTimeMillis()+".mp4");v.put(MediaStore.Video.Media.MIME_TYPE,"video/mp4");v.put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/ProLensAI");MediaStoreOutputOptions options=new MediaStoreOutputOptions.Builder(getContentResolver(),MediaStore.Video.Media.EXTERNAL_CONTENT_URI).setContentValues(v).build();
@@ -127,7 +128,7 @@ public class VideoActivity extends ComponentActivity{
    if(event instanceof VideoRecordEvent.Start){starting=false;if(!stopping){record.setEnabled(true);pause.setEnabled(true);startPrompt(true);}}
    else if(event instanceof VideoRecordEvent.Pause){paused=true;stopPrompt();pause.setText("Resume");}
    else if(event instanceof VideoRecordEvent.Resume){paused=false;startPrompt(false);pause.setText("Pause");}
-   else if(event instanceof VideoRecordEvent.Finalize){VideoRecordEvent.Finalize fin=(VideoRecordEvent.Finalize)event;stopPrompt();recording=null;starting=false;stopping=false;paused=false;pause.setText("Pause");controls(false);record.setEnabled(video!=null);status.setText(fin.hasError()?"Video ended • error "+fin.getError():"Video saved • Movies/ProLensAI");return;}
+   else if(event instanceof VideoRecordEvent.Finalize){VideoRecordEvent.Finalize fin=(VideoRecordEvent.Finalize)event;stopPrompt();recording=null;starting=false;stopping=false;paused=false;pause.setText("Pause");controls(false);record.setEnabled(video!=null);status.setText(fin.hasError()?"Video ended • error "+fin.getError():"Video saved • tap Edit to polish");if(!fin.hasError()&&!android.net.Uri.EMPTY.equals(fin.getOutputResults().getOutputUri()))latestVideo=fin.getOutputResults().getOutputUri();return;}
    long sec=event.getRecordingStats().getRecordedDurationNanos()/1000000000;status.setText(String.format(java.util.Locale.US,"%s • %02d:%02d • %s",stopping?"Saving":paused?"Paused":"Recording",sec/60,sec%60,name(chosen)));
   });
  }catch(Exception e){recording=null;starting=false;controls(false);record.setEnabled(true);status.setText("Recording unavailable");}}

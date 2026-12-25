@@ -180,12 +180,14 @@ final class VideoWardrobeStudio {
   preview.setOnErrorListener((mp,what,extra)->{loading[0]=false;prepared[0]=false;play[0].setText("Retry preview");status.setText("Preview unavailable. Try Save video, or use a saved copy if the result link has expired.");return true;});
   resultButton(column,"Save video to gallery",true,()->{Uri saved=savedVideo(id);if(saved!=null){status.setText("Already saved in Movies/ProLensAI.");return;}download(id,url,false,savedUri->{if(page.isShowing())status.setText("Saved in Movies/ProLensAI. You can play it again even when the AI link expires.");});});
   resultButton(column,"Share video",false,()->{Uri saved=savedVideo(id);if(saved!=null)shareVideo(saved);else download(id,url,true,savedUri->{if(page.isShowing())status.setText("Saved in Movies/ProLensAI.");});});
+  resultButton(column,"Edit video",false,()->{if(busy)return;Uri saved=savedVideo(id);if(saved!=null)openEditor(saved);else download(id,url,false,savedUri->{if(page.isShowing())openEditor(savedUri);});});
   resultButton(column,"Back to creations",false,()->page.dismiss());
   ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);scroll.addView(column,new ScrollView.LayoutParams(-1,-2));
   final boolean[] navigating={false};
   page.setOnDismissListener(d->{preview.stopPlayback();if(!navigating[0]){if(back!=null)back.run();else history();}});
   StudioNavigation.show(page,scroll,StudioNavigation.CREATIONS,key->{if(busy)return;navigating[0]=true;page.dismiss();host.navigateStudio(key);});
  }
+ private void openEditor(Uri uri){if(!alive())return;Intent edit=new Intent(host,VideoEditActivity.class);edit.setData(uri);edit.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);host.startActivity(edit);}
  private interface Saved {void accept(Uri uri);}
  private void download(String id,String url,boolean share,Saved completed){
   if(busy||!alive())return;busy=true;ProgressDialog p=ProgressDialog.show(host,"Saving video","Downloading edited video…",true,false);

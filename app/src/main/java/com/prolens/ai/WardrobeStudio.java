@@ -138,8 +138,10 @@ final class WardrobeStudio {
  private void closeNavigationPage(){android.app.Dialog old=navPage;navPage=null;if(old!=null&&old.isShowing())old.dismiss();}
  void navigate(String key){
   if(!alive()||running)return;
+  if(!StudioNavigation.FILTERS.equals(key))filterEditSource=null;
   if(StudioNavigation.CAMERA.equals(key)){closeNavigationPage();return;}
   if(StudioNavigation.VIDEO.equals(key)){closeNavigationPage();host.openVideoFromMenu();return;}
+  if(StudioNavigation.EDIT.equals(key)){closeNavigationPage();host.openEditFromMenu();return;}
   if(StudioNavigation.STYLES.equals(key)){closeNavigationPage();host.openStylesFromMenu();return;}
   pendingNavigation=null;
   async("Opening studio…",()->{load();return !refresh.isEmpty();},res->{
@@ -319,8 +321,11 @@ final class WardrobeStudio {
   });
  }
  private String filterId,filterName;
+ private Uri filterEditSource;
+ void openPhotoFilters(Uri source){filterEditSource=source;navigate(StudioNavigation.FILTERS);}
  private void filterSource(String id,String name){
   filterId=id;filterName=name;
+  if(filterEditSource!=null){Uri selected=filterEditSource;filterEditSource=null;filterStrength(id,name,selected);return;}
   String[] choices={"Last captured photo","Import from gallery"};
   new AlertDialog.Builder(host).setTitle(name).setItems(choices,(x,k)->{
    if(k==0){Uri u=host.wardrobeLastPhoto();if(u==null)note("No photo","Capture a photo first or import one.",()->filterSource(id,name));else filterStrength(id,name,u);}

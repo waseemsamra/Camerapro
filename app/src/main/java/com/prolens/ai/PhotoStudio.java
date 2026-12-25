@@ -18,6 +18,16 @@ final class PhotoStudio {
   Matrix m=new Matrix();switch(orientation){case 2:m.setScale(-1,1);break;case 3:m.setRotate(180);break;case 4:m.setScale(1,-1);break;case 5:m.setRotate(90);m.postScale(-1,1);break;case 6:m.setRotate(90);break;case 7:m.setRotate(-90);m.postScale(-1,1);break;case 8:m.setRotate(-90);break;}
   if(!m.isIdentity()){Bitmap t=Bitmap.createBitmap(b,0,0,b.getWidth(),b.getHeight(),m,true);if(t!=b)b.recycle();b=t;}return b;
  }
+ static Bitmap frame(Bitmap source,int rotation,int aspect){
+  Bitmap current=source;
+  if(rotation%360!=0){Matrix m=new Matrix();m.setRotate(rotation);current=Bitmap.createBitmap(source,0,0,source.getWidth(),source.getHeight(),m,true);}
+  float[] ratios={0,9f/16f,1,4f/5f,16f/9f};float target=aspect>=0&&aspect<ratios.length?ratios[aspect]:0;
+  if(target<=0)return current;
+  int w=current.getWidth(),h=current.getHeight();int cw=w,ch=h;
+  if(w/(float)h>target)cw=Math.max(1,Math.round(h*target));else ch=Math.max(1,Math.round(w/target));
+  cw=Math.min(w,cw);ch=Math.min(h,ch);Bitmap cropped=Bitmap.createBitmap(current,(w-cw)/2,(h-ch)/2,cw,ch);
+  if(current!=source&&current!=cropped)current.recycle();return cropped;
+ }
  // Non-generative edits. Shadow curve, highlight roll-off, color grading, edge-aware detail.
  static Bitmap render(Bitmap src,int look,float amount,float exposure,float tint,float detail,float denoise,float saturation){
   float[] p={0,1,1,0,0,0,0,0}; // lift, contrast, saturation, warmth, green correction, clarity, noise, matte

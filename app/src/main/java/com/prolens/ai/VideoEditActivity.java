@@ -1,0 +1,227 @@
+package com.prolens.ai;
+
+import android.app.AlertDialog;
+import android.app.ProgressDialog;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.MediaMetadataRetriever;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.text.Editable;
+import android.text.SpannableString;
+import android.text.TextWatcher;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.*;
+import androidx.activity.ComponentActivity;
+import androidx.media3.common.C;
+import androidx.media3.common.Effect;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.audio.AudioProcessor;
+import androidx.media3.common.audio.BaseAudioProcessor;
+import androidx.media3.common.audio.SpeedProvider;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.effect.Brightness;
+import androidx.media3.effect.Contrast;
+import androidx.media3.effect.HslAdjustment;
+import androidx.media3.effect.OverlayEffect;
+import androidx.media3.effect.Presentation;
+import androidx.media3.effect.RgbAdjustment;
+import androidx.media3.effect.RgbMatrix;
+import androidx.media3.effect.SpeedChangeEffect;
+import androidx.media3.effect.StaticOverlaySettings;
+import androidx.media3.effect.TextOverlay;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.transformer.Composition;
+import androidx.media3.transformer.DefaultEncoderFactory;
+import androidx.media3.transformer.EditedMediaItem;
+import androidx.media3.transformer.Effects;
+import androidx.media3.transformer.ExportException;
+import androidx.media3.transformer.ExportResult;
+import androidx.media3.transformer.ProgressHolder;
+import androidx.media3.transformer.Transformer;
+import androidx.media3.transformer.VideoEncoderSettings;
+import androidx.media3.ui.AspectRatioFrameLayout;
+import androidx.media3.ui.PlayerView;
+import java.io.*;
+import java.nio.ByteBuffer;
+import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Non-destructive single-source reel editor. All editing and export happen on this device. */
+@UnstableApi
+public final class VideoEditActivity extends ComponentActivity {
+ private static final int PICK=71,BG=0xff101114,PANEL=0xff1c1e23,GOLD=0xffe5c68c,FG=0xfff5f3ef,MUTED=0xffb4b6bd;
+ private static final int MAX_MS=10*60*1000;
+ private static final String[] LOOKS={"Original","Natural Pro","Warm Portrait","Cool Editorial","Cinematic","Black & White","Vivid Travel","Soft Matte","Golden Hour","Deep Contrast"};
+ // Red, green, blue scale, saturation adjustment, brightness, contrast.
+ private static final float[][] RECIPES={{1,1,1,0,0,0},{1.01f,1.01f,1.01f,4,.025f,.04f},{1.08f,1.01f,.93f,4,.025f,.02f},{.94f,1.01f,1.09f,-5,.015f,.05f},{.96f,1.025f,1.07f,-14,-.005f,.12f},{1,1,1,-100,.005f,.1f},{1.015f,1.015f,1.015f,25,.015f,.05f},{1.025f,1.025f,1.025f,-17,.035f,-.12f},{1.11f,1.025f,.89f,8,.025f,.04f},{1,1,1,6,-.018f,.22f}};
+ private static final String[] RATIOS={"Original","9:16 Reel","1:1 Square","4:5 Feed","16:9 Landscape"};
+ private static final float[] ASPECT={0,9f/16f,1,4f/5f,16f/9f};
+ private static final float[] SPEEDS={.5f,.75f,1,1.25f,1.5f,2};
+ private final Handler main=new Handler(Looper.getMainLooper());
+ private final ExecutorService worker=Executors.newSingleThreadExecutor();
+ private Uri source;private int duration,startMs,endMs,look=0,ratio=0,rotation=0,position=2,fade=0,shortSide=1080;
+ private float intensity=1,brightness=0,contrast=0,saturation=0,speed=1,volume=1;
+ private String caption="";private boolean hasAudio,dragging,exporting,copying,destroyed;
+ private Bitmap[] frames;private ExoPlayer player;private PlayerView playerView;
+ private LinearLayout root,panel,tabs,filmstrip;private TextView status,time;private SeekBar timeline;private Button play,save,share;
+ private Transformer transformer;private ProgressDialog progress;private File tempFile;
+ private final ArrayList<Uri> outputs=new ArrayList<>();private final ArrayDeque<int[]> ranges=new ArrayDeque<>();
+ private int totalExports,exportIndex;private boolean shareAfterExport;
+ private final Runnable tick=new Runnable(){@Override public void run(){if(destroyed||player==null)return;if(!dragging){long absolute=startMs+Math.max(0,player.getCurrentPosition());timeline.setProgress((int)Math.min(endMs,absolute));time.setText(clock(absolute)+"  /  "+clock(endMs)+"    •    "+clock(endMs-startMs)+" selected");}play.setText(player.isPlaying()?"Pause":"Play");main.postDelayed(this,200);}};
+ @Override public void onCreate(Bundle state){
+  super.onCreate(state);showLoading("Choose a video to edit");source=getIntent().getData();if(source==null)pick();else load(source);
+ }
+ private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+ private GradientDrawable shape(int fill,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(12));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
+ private TextView label(String value,int sp,int color){TextView t=new TextView(this);t.setText(value);t.setTextSize(sp);t.setTextColor(color);t.setPadding(0,dp(4),0,dp(6));return t;}
+ private Button button(String value,boolean primary,Runnable action){Button b=new Button(this);b.setText(value);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(primary?BG:FG);b.setMinHeight(0);b.setMinimumHeight(dp(46));b.setPadding(dp(12),dp(8),dp(12),dp(8));b.setBackgroundTintList(null);b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x35ffffff),shape(primary?GOLD:PANEL,primary?0:0xff383a42),null));b.setOnClickListener(v->action.run());return b;}
+ private void addButton(LinearLayout l,String title,boolean primary,Runnable action){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(8);l.addView(button(title,primary,action),p);}
+ private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setBackgroundColor(BG);return l;}
+ private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+ private void weighted(LinearLayout r,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(3),0,dp(3),0);r.addView(v,p);}
+ private void showLoading(String message){LinearLayout l=column();l.setGravity(Gravity.CENTER);l.setPadding(dp(24),dp(24),dp(24),dp(24));l.addView(label("PROLENS EDIT",22,GOLD));l.addView(label(message,15,FG));addButton(l,"Back",false,this::finish);StudioSafeArea.show(this,l,BG);}
+ private void pick(){try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("video/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);}catch(Exception e){showLoading("Video picker unavailable");}}
+ @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==PICK){if(result==RESULT_OK&&data!=null&&data.getData()!=null){source=data.getData();load(source);}else finish();}}
+ private void load(Uri uri){
+  showLoading("Reading video…");
+  worker.execute(()->{Bitmap[] loaded=new Bitmap[8];try(MediaMetadataRetriever r=new MediaMetadataRetriever()){
+   r.setDataSource(this,uri);String len=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);long ms=len==null?0:Long.parseLong(len);
+   if(ms<500||ms>MAX_MS)throw new IOException("Choose a video between half a second and 10 minutes.");
+   boolean audio="yes".equalsIgnoreCase(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO));
+   for(int i=0;i<loaded.length;i++){try{loaded[i]=r.getScaledFrameAtTime(Math.max(0,(ms-1)*1000L*i/(loaded.length-1)),MediaMetadataRetriever.OPTION_CLOSEST_SYNC,160,100);}catch(Exception ignored){}}
+   final int d=(int)ms;main.post(()->{if(destroyed){recycle(loaded);return;}duration=d;startMs=0;endMs=duration;hasAudio=audio;frames=loaded;build();});
+  }catch(Exception|OutOfMemoryError ex){recycle(loaded);main.post(()->{if(!destroyed)showLoading(ex.getMessage()==null?"Unable to read this video":ex.getMessage());});}});
+ }
+ private static void recycle(Bitmap[] images){if(images!=null)for(Bitmap b:images)if(b!=null&&!b.isRecycled())b.recycle();}
+ private String clock(long ms){long s=Math.max(0,ms)/1000;return String.format(Locale.US,"%02d:%02d.%01d",s/60,s%60,(Math.max(0,ms)%1000)/100);}
+ private void build(){
+  root=column();root.setPadding(dp(12),dp(8),dp(12),dp(8));LinearLayout header=row();Button back=button("‹",false,this::finish);back.setContentDescription("Back to studio");header.addView(back,new LinearLayout.LayoutParams(dp(48),-2));TextView title=label("Video editor",20,GOLD);title.setTypeface(Typeface.DEFAULT_BOLD);title.setPadding(dp(10),0,0,0);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));Button reset=button("Reset",false,this::reset);header.addView(reset);root.addView(header);
+  playerView=new PlayerView(this);playerView.setUseController(false);playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);playerView.setBackgroundColor(Color.BLACK);LinearLayout.LayoutParams previewLp=new LinearLayout.LayoutParams(-1,0,1.1f);previewLp.topMargin=dp(8);root.addView(playerView,previewLp);
+  status=label("Local editing · Original preserved",12,MUTED);root.addView(status);
+  LinearLayout transport=row();play=button("Play",true,()->{if(player==null||exporting)return;if(player.isPlaying())player.pause();else{if(player.getPlaybackState()==Player.STATE_ENDED)player.seekTo(0);player.play();}});transport.addView(play,new LinearLayout.LayoutParams(dp(84),-2));time=label(clock(0)+" / "+clock(duration),12,FG);time.setGravity(Gravity.END);transport.addView(time,new LinearLayout.LayoutParams(0,-2,1));root.addView(transport);
+  HorizontalScrollView film=new HorizontalScrollView(this);film.setHorizontalScrollBarEnabled(false);filmstrip=row();filmstrip.setBackground(shape(PANEL,0xff34363c));for(int i=0;i<frames.length;i++){final int f=i;ImageView thumb=new ImageView(this);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);thumb.setImageBitmap(frames[i]);thumb.setBackgroundColor(PANEL);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(64),dp(48));p.setMargins(dp(1),dp(1),dp(1),dp(1));filmstrip.addView(thumb,p);thumb.setContentDescription("Seek to "+clock((long)duration*i/(frames.length-1)));thumb.setOnClickListener(v->{if(player!=null&&!exporting)seekAbsolute((int)((long)duration*f/(frames.length-1)));});}film.addView(filmstrip);root.addView(film);
+  timeline=new SeekBar(this);timeline.setMax(duration);timeline.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD));timeline.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));root.addView(timeline,new LinearLayout.LayoutParams(-1,-2));
+  timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){dragging=true;}public void onProgressChanged(SeekBar s,int p,boolean user){if(user){time.setText(clock(p)+" / "+clock(endMs));}}public void onStopTrackingTouch(SeekBar s){dragging=false;seekAbsolute(s.getProgress());}});
+  HorizontalScrollView tabScroll=new HorizontalScrollView(this);tabScroll.setHorizontalScrollBarEnabled(false);tabs=row();String[] names={"Trim","Filters","Canvas","Text","Audio","Effects","Export"};for(String t:names){Button b=button(t,false,()->renderPanel(t));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(0,dp(3),dp(6),dp(3));tabs.addView(b,p);}tabScroll.addView(tabs);root.addView(tabScroll);
+  ScrollView controls=new ScrollView(this);controls.setFillViewport(true);panel=column();panel.setPadding(dp(6),dp(4),dp(6),dp(8));controls.addView(panel,new ScrollView.LayoutParams(-1,-2));root.addView(controls,new LinearLayout.LayoutParams(-1,0,1.05f));
+  LinearLayout exportRow=row();save=button("Save video",true,()->beginExport(false,false,0));share=button("Share video",false,()->beginExport(true,false,0));weighted(exportRow,save);weighted(exportRow,share);root.addView(exportRow);StudioSafeArea.show(this,root,BG);
+  player=new ExoPlayer.Builder(this).build();playerView.setPlayer(player);player.addListener(new Player.Listener(){@Override public void onPlayerError(PlaybackException e){status.setText("Preview unavailable for this codec or effect. Try Reset or export a copy.");}@Override public void onPlaybackStateChanged(int state){if(state==Player.STATE_READY)status.setText("Local video preview · Original preserved");}});
+  rebuildPreview(0);renderPanel("Trim");main.post(tick);
+ }
+ private void seekAbsolute(int absolute){if(player==null)return;int target=Math.max(startMs,Math.min(endMs-1,absolute));player.seekTo(target-startMs);timeline.setProgress(target);}
+ private void rebuildPreview(int absolute){if(player==null||exporting)return;boolean playing=player.isPlaying();player.pause();try{player.setVideoEffects(videoEffects(endMs-startMs,false,false));player.setMediaItem(media(startMs,endMs));player.setPlaybackSpeed(speed);player.setVolume(hasAudio?volume:0);player.prepare();seekAbsolute(absolute);if(playing)player.play();}catch(Exception e){status.setText("Preview unavailable · Try Reset");}}
+ private void applyPreview(){if(player==null||exporting)return;try{player.setVideoEffects(videoEffects(endMs-startMs,false,false));player.setPlaybackSpeed(speed);player.setVolume(hasAudio?volume:0);if(!player.isPlaying())player.seekTo(player.getCurrentPosition());}catch(Exception e){status.setText("Preview effect unavailable · Try Reset");}}
+ private MediaItem media(int start,int end){return new MediaItem.Builder().setUri(source).setClippingConfiguration(new MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).setEndPositionMs(end).build()).build();}
+ private interface IntValue {void change(int value);}
+ private void slider(String name,int max,int value,IntValue change,Runnable commit){TextView heading=label(name,13,FG);panel.addView(heading);SeekBar seek=new SeekBar(this);seek.setMax(max);seek.setProgress(value);seek.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD));seek.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));panel.addView(seek,new LinearLayout.LayoutParams(-1,-2));seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){}public void onProgressChanged(SeekBar s,int v,boolean user){if(user&&!exporting){change.change(v);heading.setText(name+" · "+v);}}public void onStopTrackingTouch(SeekBar s){if(!exporting&&commit!=null)commit.run();}});}
+ private void choices(String title,String[] values,int selected,IntValue change){panel.addView(label(title,13,FG));HorizontalScrollView scroll=new HorizontalScrollView(this);scroll.setHorizontalScrollBarEnabled(false);LinearLayout r=row();Button[] controls=new Button[values.length];for(int i=0;i<values.length;i++){final int index=i;Button b=button(values[i],i==selected,()->{if(exporting)return;change.change(index);for(int x=0;x<controls.length;x++){boolean active=x==index;controls[x].setTextColor(active?BG:FG);controls[x].setBackground(shape(active?GOLD:PANEL,active?0:0xff383a42));}});controls[i]=b;LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.rightMargin=dp(6);r.addView(b,lp);}scroll.addView(r);panel.addView(scroll);}
+ private void renderPanel(String tab){
+  if(exporting)return;for(int i=0;i<tabs.getChildCount();i++){Button b=(Button)tabs.getChildAt(i);boolean active=b.getText().toString().equals(tab);b.setTextColor(active?BG:FG);b.setBackground(shape(active?GOLD:PANEL,active?0:0xff383a42));}
+  panel.removeAllViews();
+  switch(tab){
+   case "Trim":{
+    panel.addView(label("Trim range   "+clock(startMs)+" – "+clock(endMs),14,GOLD));
+    slider("Start",duration,startMs,v->startMs=Math.min(v,endMs-500),()->{rebuildPreview(startMs);renderPanel("Trim");});
+    slider("End",duration,endMs,v->endMs=Math.max(startMs+500,v),()->{rebuildPreview(startMs);renderPanel("Trim");});
+    addButton(panel,"Set start at playhead",false,()->{startMs=Math.min(Math.max(startMs,timeline.getProgress()),endMs-500);rebuildPreview(startMs);renderPanel("Trim");});
+    addButton(panel,"Set end at playhead",false,()->{endMs=Math.max(startMs+500,Math.min(endMs,timeline.getProgress()));rebuildPreview(startMs);renderPanel("Trim");});
+    addButton(panel,"Split at playhead",true,this::split);
+    choices("Playback speed",new String[]{"0.5×","0.75×","1×","1.25×","1.5×","2×"},speedIndex(),i->{speed=SPEEDS[i];applyPreview();});break;}
+   case "Filters":filterCards();slider("Filter intensity",100,Math.round(intensity*100),v->intensity=v/100f,this::applyPreview);slider("Brightness (50 = neutral)",100,Math.round(brightness*50+50),v->brightness=(v-50)/50f,this::applyPreview);slider("Contrast (50 = neutral)",100,Math.round(contrast*50+50),v->contrast=(v-50)/50f,this::applyPreview);slider("Saturation (50 = neutral)",100,Math.round(saturation/2+50),v->saturation=(v-50)*2f,this::applyPreview);break;
+   case "Canvas":choices("Aspect ratio · center crop",RATIOS,ratio,i->{ratio=i;applyPreview();});choices("Rotate",new String[]{"0°","90°","180°","270°"},rotation/90,i->{rotation=i*90;applyPreview();});break;
+   case "Text":{
+    panel.addView(label("Text, manual caption or emoji",14,GOLD));EditText input=new EditText(this);input.setTextColor(FG);input.setHintTextColor(MUTED);input.setHint("Type a caption");input.setMaxLines(3);input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(100)});input.setText(caption);panel.addView(input);input.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){caption=s.toString();}public void afterTextChanged(Editable e){}});
+    choices("Position",new String[]{"Top","Center","Bottom"},position,i->{position=i;applyPreview();});addButton(panel,"Apply text",true,()->{applyPreview();android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(ime!=null)ime.hideSoftInputFromWindow(input.getWindowToken(),0);input.clearFocus();});addButton(panel,"Remove text",false,()->{caption="";input.setText("");applyPreview();});break;}
+   case "Audio":panel.addView(label(hasAudio?"Original microphone/audio track":"This video has no audio track",14,GOLD));slider("Original audio volume",100,Math.round(volume*100),v->volume=v/100f,this::applyPreview);addButton(panel,"Mute clip",false,()->{volume=0;applyPreview();renderPanel("Audio");});addButton(panel,"Restore original audio",false,()->{volume=1;applyPreview();renderPanel("Audio");});break;
+   case "Effects":choices("Fade effect (clip start / end)",new String[]{"None","Fade in","Fade out","Both"},fade,i->{fade=i;applyPreview();});panel.addView(label("Fades are applied to the selected clip, not between multiple clips.",12,MUTED));break;
+   case "Export":choices("Output quality",new String[]{"720p HD","1080p Full HD"},shortSide==720?0:1,i->shortSide=i==0?720:1080);panel.addView(label("H.264 MP4 · original audio unless muted · saved to Movies/ProLensAI",13,MUTED));addButton(panel,"Export to gallery",true,()->beginExport(false,false,0));break;
+  }
+ }
+ private int speedIndex(){for(int i=0;i<SPEEDS.length;i++)if(SPEEDS[i]==speed)return i;return 2;}
+ private void filterCards(){
+  panel.addView(label("Swipe to preview your looks",14,GOLD));HorizontalScrollView strip=new HorizontalScrollView(this);strip.setHorizontalScrollBarEnabled(false);LinearLayout r=row();LinearLayout[] cards=new LinearLayout[LOOKS.length];Bitmap example=null;for(Bitmap b:frames)if(b!=null){example=b;break;}
+  for(int i=0;i<LOOKS.length;i++){final int f=i;LinearLayout card=column();card.setPadding(dp(4),dp(4),dp(4),dp(4));card.setBackground(shape(i==look?0xff352e22:PANEL,i==look?GOLD:0xff383a42));ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setImageBitmap(example);float[] p=RECIPES[i];ColorMatrix matrix=new ColorMatrix();matrix.setSaturation(Math.max(0,1+p[3]/100f));matrix.postConcat(new ColorMatrix(new float[]{p[0],0,0,0,p[4]*255,0,p[1],0,0,p[4]*255,0,0,p[2],0,p[4]*255,0,0,0,1,0}));image.setColorFilter(new ColorMatrixColorFilter(matrix));card.addView(image,new LinearLayout.LayoutParams(-1,dp(64)));TextView t=label(LOOKS[i],11,FG);t.setGravity(Gravity.CENTER);card.addView(t);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(102),-2);lp.setMargins(0,0,dp(6),0);r.addView(card,lp);cards[i]=card;card.setFocusable(true);card.setContentDescription(LOOKS[i]+" filter");card.setOnClickListener(v->{look=f;for(int x=0;x<cards.length;x++)cards[x].setBackground(shape(x==f?0xff352e22:PANEL,x==f?GOLD:0xff383a42));applyPreview();});}
+  strip.addView(r);panel.addView(strip);
+ }
+ private void reset(){if(exporting)return;look=ratio=rotation=fade=0;position=2;intensity=volume=speed=1;brightness=contrast=saturation=0;caption="";startMs=0;endMs=duration;shortSide=1080;rebuildPreview(0);renderPanel("Trim");}
+ private void split(){int at=timeline.getProgress();if(at<startMs+500||at>endMs-500){status.setText("Move the playhead at least 0.5 seconds inside the trim range.");return;}new AlertDialog.Builder(this).setTitle("Split at "+clock(at)).setItems(new String[]{"Keep left segment","Keep right segment","Export both segments as separate videos"},(d,k)->{if(k==0){endMs=at;rebuildPreview(startMs);renderPanel("Trim");}else if(k==1){startMs=at;rebuildPreview(startMs);renderPanel("Trim");}else beginExport(false,true,at);}).setNegativeButton("Cancel",null).show();}
+ private static float clamp(float v,float lo,float hi){return Math.max(lo,Math.min(hi,v));}
+ private List<Effect> videoEffects(int clipMs,boolean output,boolean afterSpeed){
+  ArrayList<Effect> effects=new ArrayList<>();float[] p=RECIPES[look];float a=intensity;
+  if(look!=0)effects.add(new RgbAdjustment.Builder().setRedScale(1+(p[0]-1)*a).setGreenScale(1+(p[1]-1)*a).setBlueScale(1+(p[2]-1)*a).build());
+  float b=clamp(brightness*.35f+p[4]*a,-1,1),c=clamp(contrast*.55f+p[5]*a,-1,1),s=clamp(saturation+p[3]*a,-100,100);
+  if(b!=0)effects.add(new Brightness(b));if(c!=0)effects.add(new Contrast(c));if(s!=0)effects.add(new HslAdjustment.Builder().adjustSaturation(s).build());
+  if(rotation!=0)effects.add(new androidx.media3.effect.ScaleAndRotateTransformation.Builder().setRotationDegrees(-rotation).build());
+  if(ratio!=0)effects.add(Presentation.createForAspectRatio(ASPECT[ratio],Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP));
+  if(output)effects.add(Presentation.createForShortSide(shortSide));
+  if(!caption.trim().isEmpty()){
+   SpannableString text=new SpannableString(caption.trim());text.setSpan(new ForegroundColorSpan(Color.WHITE),0,text.length(),0);text.setSpan(new BackgroundColorSpan(0xb8000000),0,text.length(),0);text.setSpan(new StyleSpan(Typeface.BOLD),0,text.length(),0);
+   float y=position==0?.72f:position==1?0f:-.72f;StaticOverlaySettings settings=new StaticOverlaySettings.Builder().setBackgroundFrameAnchor(0,y).setOverlayFrameAnchor(0,0).setScale(.55f,.55f).build();
+   effects.add(new OverlayEffect(Collections.singletonList(TextOverlay.createStaticTextOverlay(text,settings))));
+  }
+  if(fade!=0){final long length=(long)(clipMs*1000L/(afterSpeed?speed:1));final long fadeUs=Math.min(800000,Math.max(1,length/2));final int mode=fade;effects.add((RgbMatrix)(t,hdr)->{float gain=1;if(mode==1||mode==3)gain=Math.min(gain,clamp(t/(float)fadeUs,0,1));if(mode==2||mode==3)gain=Math.min(gain,clamp((length-t)/(float)fadeUs,0,1));return new float[]{gain,0,0,0,0,gain,0,0,0,0,gain,0,0,0,0,1};});}
+  return effects;
+ }
+ private static final class Gain extends BaseAudioProcessor {
+  private final float gain;Gain(float gain){this.gain=gain;}
+  @Override protected AudioFormat onConfigure(AudioFormat f)throws UnhandledAudioFormatException{if(f.encoding!=C.ENCODING_PCM_16BIT&&f.encoding!=C.ENCODING_PCM_FLOAT)throw new UnhandledAudioFormatException(f);return f;}
+  @Override public void queueInput(ByteBuffer input){ByteBuffer out=replaceOutputBuffer(input.remaining());if(inputAudioFormat.encoding==C.ENCODING_PCM_FLOAT){while(input.remaining()>=4)out.putFloat(input.getFloat()*gain);}else{while(input.remaining()>=2)out.putShort((short)Math.round(input.getShort()*gain));}input.position(input.limit());out.flip();}
+ }
+ private EditedMediaItem edit(int start,int end){
+  boolean mute=!hasAudio||volume<=0;ArrayList<AudioProcessor> audio=new ArrayList<>();ArrayList<Effect> video=new ArrayList<>();
+  if(speed!=1){if(mute)video.add(new SpeedChangeEffect(speed));else{final float rate=speed;SpeedProvider provider=new SpeedProvider(){@Override public float getSpeed(long timeUs){return rate;}@Override public long getNextSpeedChangeTimeUs(long timeUs){return C.TIME_UNSET;}};android.util.Pair<AudioProcessor,Effect> pair=Effects.createExperimentalSpeedChangingEffect(provider);audio.add(pair.first);video.add(pair.second);}}
+  if(!mute&&volume<.999f)audio.add(new Gain(volume));video.addAll(videoEffects(end-start,true,speed!=1));
+  return new EditedMediaItem.Builder(media(start,end)).setRemoveAudio(mute).setEffects(new Effects(audio,video)).build();
+ }
+ private void beginExport(boolean shareIt,boolean split,int at){
+  if(exporting||player==null)return;player.pause();player.stop();player.clearMediaItems();exporting=true;copying=false;outputs.clear();ranges.clear();if(split){ranges.add(new int[]{startMs,at});ranges.add(new int[]{at,endMs});}else ranges.add(new int[]{startMs,endMs});
+  totalExports=ranges.size();exportIndex=0;shareAfterExport=shareIt;save.setEnabled(false);share.setEnabled(false);progress=new ProgressDialog(this);progress.setTitle("Exporting video");progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);progress.setMax(100);progress.setMessage("Rendering on your device · Original preserved");progress.setCancelable(false);progress.setButton(ProgressDialog.BUTTON_NEGATIVE,"Cancel",(d,k)->{});progress.setOnShowListener(d->progress.getButton(ProgressDialog.BUTTON_NEGATIVE).setOnClickListener(v->{if(!copying)cancelExport();}));progress.show();exportNext();
+ }
+ private final Runnable exportTick=new Runnable(){@Override public void run(){if(!exporting||transformer==null||destroyed)return;ProgressHolder holder=new ProgressHolder();if(transformer.getProgress(holder)==Transformer.PROGRESS_STATE_AVAILABLE&&progress!=null)progress.setProgress((exportIndex-1)*100/totalExports+holder.progress/totalExports);main.postDelayed(this,400);}};
+ private void exportNext(){
+  if(destroyed||!exporting)return;int[] range=ranges.poll();if(range==null){finishExport();return;}exportIndex++;tempFile=new File(getCacheDir(),"prolens-edit-"+UUID.randomUUID()+".mp4");
+  try{
+   DefaultEncoderFactory encoder=new DefaultEncoderFactory.Builder(this).setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(shortSide==720?5000000:8000000).build()).build();
+   transformer=new Transformer.Builder(this).setEncoderFactory(encoder).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC).addListener(new Transformer.Listener(){
+    @Override public void onCompleted(Composition composition,ExportResult result){main.removeCallbacks(exportTick);transformer=null;if(!exporting||destroyed){if(tempFile!=null)tempFile.delete();return;}copyOutput(tempFile);}
+    @Override public void onError(Composition composition,ExportResult result,ExportException exception){main.removeCallbacks(exportTick);transformer=null;if(tempFile!=null)tempFile.delete();failExport("Unable to export this media or effect. Try a lower resolution or Reset.");}
+   }).build();progress.setMessage("Rendering "+exportIndex+" of "+totalExports);transformer.start(edit(range[0],range[1]),tempFile.getAbsolutePath());main.post(exportTick);
+  }catch(Exception e){if(tempFile!=null)tempFile.delete();failExport("Unable to prepare export: "+(e.getMessage()==null?"unsupported media":e.getMessage()));}
+ }
+ private void copyOutput(File file){
+  copying=true;progress.setMessage("Saving to gallery…");progress.getButton(ProgressDialog.BUTTON_NEGATIVE).setEnabled(false);worker.execute(()->{Uri uri=null;try{
+   if(file==null||file.length()<100||file.length()>1024L*1024*1024)throw new IOException("Empty or oversized export");
+   ContentValues cv=new ContentValues();cv.put(MediaStore.Video.Media.DISPLAY_NAME,"ProLens_Edit_"+System.currentTimeMillis()+".mp4");cv.put(MediaStore.Video.Media.MIME_TYPE,"video/mp4");cv.put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/ProLensAI");cv.put(MediaStore.Video.Media.IS_PENDING,1);uri=getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,cv);if(uri==null)throw new IOException("Cannot create gallery file");
+   try(InputStream in=new FileInputStream(file);OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Cannot write video");byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
+   ContentValues complete=new ContentValues();complete.put(MediaStore.Video.Media.IS_PENDING,0);getContentResolver().update(uri,complete,null,null);final Uri saved=uri;
+   main.post(()->{if(destroyed)return;copying=false;outputs.add(saved);tempFile=null;progress.getButton(ProgressDialog.BUTTON_NEGATIVE).setEnabled(true);exportNext();});
+  }catch(Exception e){if(uri!=null)getContentResolver().delete(uri,null,null);main.post(()->{if(!destroyed){copying=false;failExport("Could not save the edited copy.");}});}finally{if(file!=null)file.delete();}});
+ }
+ private void finishExport(){exporting=false;copying=false;if(progress!=null)progress.dismiss();save.setEnabled(true);share.setEnabled(true);rebuildPreview(startMs);status.setText(outputs.size()+" edited video"+(outputs.size()==1?"":"s")+" saved in Movies/ProLensAI");if(shareAfterExport){shareOutputs();return;}new AlertDialog.Builder(this).setTitle("Export complete").setMessage(outputs.size()+" edited video"+(outputs.size()==1?"":"s")+" saved to your gallery. Your original is unchanged.").setPositiveButton("Play", (d,k)->previewSaved(outputs.get(0))).setNeutralButton("Share",(d,k)->shareOutputs()).setNegativeButton("Done",null).show();}
+ private void failExport(String message){if(destroyed)return;exporting=false;copying=false;if(progress!=null)progress.dismiss();if(save!=null)save.setEnabled(true);if(share!=null)share.setEnabled(true);rebuildPreview(startMs);status.setText(message);new AlertDialog.Builder(this).setTitle("Export incomplete").setMessage(message+(outputs.isEmpty()?"":"\n"+outputs.size()+" completed segment(s) already saved.")).setPositiveButton("OK",null).show();}
+ private void cancelExport(){if(transformer!=null){transformer.cancel();transformer=null;}main.removeCallbacks(exportTick);if(tempFile!=null)tempFile.delete();ranges.clear();exporting=false;copying=false;if(progress!=null)progress.dismiss();save.setEnabled(true);share.setEnabled(true);rebuildPreview(startMs);status.setText("Export cancelled. Original preserved.");}
+ private void shareOutputs(){if(outputs.isEmpty())return;Intent i=new Intent(outputs.size()==1?Intent.ACTION_SEND:Intent.ACTION_SEND_MULTIPLE);i.setType("video/mp4");if(outputs.size()==1)i.putExtra(Intent.EXTRA_STREAM,outputs.get(0));else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM,new ArrayList<>(outputs));android.content.ClipData clip=android.content.ClipData.newRawUri("ProLens edit",outputs.get(0));for(int n=1;n<outputs.size();n++)clip.addItem(new android.content.ClipData.Item(outputs.get(n)));i.setClipData(clip);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,"Share edited video"));}
+ private void previewSaved(Uri uri){
+  if(player!=null)player.pause();android.app.Dialog d=new android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar);LinearLayout l=column();l.setPadding(dp(12),dp(12),dp(12),dp(12));l.addView(label("Edited video",20,GOLD));VideoView view=new VideoView(this);view.setBackgroundColor(Color.BLACK);l.addView(view,new LinearLayout.LayoutParams(-1,0,1));MediaController controls=new MediaController(this);controls.setAnchorView(view);view.setMediaController(controls);view.setVideoURI(uri);addButton(l,"Back to editor",true,d::dismiss);d.setOnDismissListener(x->view.stopPlayback());StudioSafeArea.show(d,l,BG);view.start();
+ }
+ @Override protected void onStop(){if(player!=null)player.pause();super.onStop();}
+ @Override protected void onDestroy(){destroyed=true;main.removeCallbacks(tick);main.removeCallbacks(exportTick);if(transformer!=null)transformer.cancel();if(!copying&&tempFile!=null)tempFile.delete();if(progress!=null&&progress.isShowing())progress.dismiss();if(playerView!=null)playerView.setPlayer(null);if(player!=null)player.release();worker.shutdown();recycle(frames);super.onDestroy();}
+}
