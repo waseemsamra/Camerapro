@@ -38,15 +38,15 @@ final class StudioNavigation extends FrameLayout {
   super(context);destination=route;setBackgroundColor(BG);setClipChildren(true);setClipToPadding(true);
   if(toolbar){
    LinearLayout shell=new LinearLayout(context);shell.setOrientation(LinearLayout.VERTICAL);shell.setBackgroundColor(BG);
-   LinearLayout bar=new LinearLayout(context);bar.setOrientation(LinearLayout.HORIZONTAL);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(12),dp(6),dp(12),dp(6));
-   Button toggle=button("☰",GOLD,PANEL);toggle.setTextSize(22);toggle.setContentDescription("Open navigation menu");bar.addView(toggle,new LinearLayout.LayoutParams(dp(48),dp(48)));toggle.setOnClickListener(v->open());
+   LinearLayout bar=new LinearLayout(context);bar.setOrientation(LinearLayout.HORIZONTAL);bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(12),dp(6),dp(12),dp(6));
+   Button toggle=menuButton(context);bar.addView(toggle,new LinearLayout.LayoutParams(dp(48),dp(48)));toggle.setOnClickListener(v->open());
    TextView brand=label("PROLENS AI",16,GOLD,true);brand.setLetterSpacing(.10f);brand.setPadding(dp(12),0,dp(8),0);bar.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
    Button camera=button("Camera",GOLD,PANEL);camera.setContentDescription("Return to Pro Camera");bar.addView(camera,new LinearLayout.LayoutParams(-2,dp(48)));camera.setOnClickListener(v->destination.open(CAMERA));
    shell.addView(bar,new LinearLayout.LayoutParams(-1,-2));View line=new View(context);line.setBackgroundColor(0xff34363c);shell.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));shell.addView(page,new LinearLayout.LayoutParams(-1,0,1));content=shell;
   }else content=page;
   contentA11y=content.getImportantForAccessibility();addView(content,new FrameLayout.LayoutParams(-1,-1));
   scrim=new View(context);scrim.setBackgroundColor(0xbb000000);scrim.setVisibility(GONE);scrim.setClickable(true);scrim.setContentDescription("Close navigation menu");scrim.setOnClickListener(v->close());addView(scrim,new FrameLayout.LayoutParams(-1,-1));
-  panel=new ScrollView(context);panel.setFillViewport(true);panel.setBackgroundColor(BG);panel.setElevation(dp(18));panel.setVisibility(GONE);panel.setClickable(true);
+  panel=new ScrollView(context);panel.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);panel.setFillViewport(true);panel.setBackgroundColor(BG);panel.setElevation(dp(18));panel.setVisibility(GONE);panel.setClickable(true);
   LinearLayout drawer=new LinearLayout(context);drawer.setOrientation(LinearLayout.VERTICAL);drawer.setPadding(dp(18),dp(14),dp(18),dp(20));drawer.setBackgroundColor(BG);drawer.setClickable(true);
   LinearLayout top=new LinearLayout(context);top.setGravity(Gravity.CENTER_VERTICAL);
   TextView brand=label("PROLENS AI",20,GOLD,true);brand.setLetterSpacing(.08f);top.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
@@ -62,7 +62,13 @@ final class StudioNavigation extends FrameLayout {
    row.setFocusable(true);row.setSelected(selected);row.setContentDescription(item[1]+(selected?", current page":""));row.setOnClickListener(v->{closeImmediately();destination.open(item[0]);});
    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(7);drawer.addView(row,p);
   }
-  panel.addView(drawer,new ScrollView.LayoutParams(-1,-2));addView(panel,new FrameLayout.LayoutParams(dp(310),-1,Gravity.START));
+  panel.addView(drawer,new ScrollView.LayoutParams(-1,-2));addView(panel,new FrameLayout.LayoutParams(dp(310),-1,Gravity.LEFT));
+ }
+ static Button menuButton(Context context){
+  float density=context.getResources().getDisplayMetrics().density;
+  Button b=new Button(context);b.setText("☰");b.setTextSize(22);b.setTextColor(GOLD);b.setAllCaps(false);b.setGravity(Gravity.CENTER);b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);b.setPadding(0,0,0,0);b.setContentDescription("Open navigation menu");
+  GradientDrawable bg=new GradientDrawable();bg.setColor(PANEL);bg.setCornerRadius(Math.round(12*density));bg.setStroke(Math.max(1,Math.round(density)),0xff34363c);b.setBackgroundTintList(null);b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x35ffffff),bg,null));
+  return b;
  }
  private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private TextView label(String value,int size,int color,boolean bold){TextView t=new TextView(getContext());t.setText(value);t.setTextColor(color);t.setTextSize(size);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
@@ -70,7 +76,7 @@ final class StudioNavigation extends FrameLayout {
  private RippleDrawable ripple(int fill,int stroke,int radius){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(radius));if(stroke!=0)d.setStroke(dp(1),stroke);return new RippleDrawable(ColorStateList.valueOf(0x35ffffff),d,null);}
  private void divider(LinearLayout parent){View line=new View(getContext());line.setBackgroundColor(0xff34363c);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(12);lp.bottomMargin=dp(6);parent.addView(line,lp);}
  @Override protected void onSizeChanged(int w,int h,int ow,int oh){super.onSizeChanged(w,h,ow,oh);int width=Math.min(dp(330),Math.max(1,w-dp(40)));ViewGroup.LayoutParams lp=panel.getLayoutParams();if(lp.width!=width){lp.width=width;panel.setLayoutParams(lp);}}
- private float offscreen(){int width=panel.getWidth()>0?panel.getWidth():panel.getLayoutParams().width;return getLayoutDirection()==View.LAYOUT_DIRECTION_RTL?width:-width;}
+ private float offscreen(){int width=panel.getWidth()>0?panel.getWidth():panel.getLayoutParams().width;return -width;}
  void setVisibilityListener(Visibility listener){visibility=listener;}
  boolean isOpen(){return opened;}
  void open(){
