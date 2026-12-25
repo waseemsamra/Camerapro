@@ -44,7 +44,7 @@ final class SocialExport {
   formats.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){change();}public void onNothingSelected(AdapterView<?> p){}});
   framing.setOnCheckedChangeListener((g,id)->change());save.setOnClickListener(v->export(false));share.setOnClickListener(v->export(true));
   dialog.setOnDismissListener(d->{active=false;preview.setImageDrawable(null);if(displayed!=null){displayed.recycle();displayed=null;}});
-  dialog.setContentView(root);dialog.show();Window window=dialog.getWindow();if(window!=null){window.setLayout(-1,-1);window.setStatusBarColor(INK);window.setNavigationBarColor(INK);}change();
+  StudioSafeArea.show(dialog,root,INK);change();
  }
  private void setPlatform(int platform){available=platform==1?new int[]{4}:platform==2?new int[]{5,6,7,8}:platform==3?new int[]{9}:new int[]{0,1,2,3};String[] names=new String[available.length];for(int i=0;i<available.length;i++){int j=available[i];names[i]=TITLES[j]+(W[j]>0?" • "+W[j]+" × "+H[j]:"");}formats.setAdapter(new ArrayAdapter<>(host,android.R.layout.simple_spinner_dropdown_item,names));formats.setSelection(0);}
  private int selected(){return available[Math.max(0,Math.min(available.length-1,formats.getSelectedItemPosition()))];}

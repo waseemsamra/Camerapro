@@ -323,7 +323,7 @@ public class MainActivity extends ComponentActivity {
  }
  private void showBeautyReview(Uri original,Uri enhanced){
   if(isDestroyed()||isFinishing()||busy)return;armed=false;clearDirector();
-  android.app.Dialog dialog=new android.app.Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+  android.app.Dialog dialog=new android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar);
   LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setBackgroundColor(INK);panel.setPadding(dp(16),dp(12),dp(16),dp(12));
   LinearLayout header=controlRow(panel);TextView title=hubText("PROLENS AI  /  STUDIO",12,GOLD,true);title.setLetterSpacing(.08f);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));Button done=button(header,"Done");done.setLayoutParams(new LinearLayout.LayoutParams(dp(70),dp(44)));done.setOnClickListener(v->dialog.dismiss());
   TextView masterpiece=hubText("Your masterpiece",24,Color.WHITE,true);masterpiece.setPadding(dp(8),dp(10),dp(8),dp(4));panel.addView(masterpiece);
@@ -332,8 +332,7 @@ public class MainActivity extends ComponentActivity {
   ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);canvas.addView(image,new FrameLayout.LayoutParams(-1,-1));TextView loading=text("Loading your portrait…",14);FrameLayout.LayoutParams loadingLp=new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER);canvas.addView(loading,loadingLp);
   LinearLayout actions=controlRow(panel);Button before=button(actions,"Original"),after=button(actions,"AI Enhanced");before.setEnabled(false);after.setEnabled(false);after.setBackground(ripple(0xff30281b,GOLD,18));after.setTextColor(GOLD);
   LinearLayout more=controlRow(panel);Button share=button(more,"Share photo"),studio=button(more,"Edit"),style=button(more,"More styles");share.setBackground(ripple(GOLD,0,14));share.setTextColor(INK);share.setContentDescription("Share the saved enhanced photograph");TextView saved=hubText("Original retained  •  Enhanced copy saved",11,MUTED,false);saved.setGravity(Gravity.CENTER);panel.addView(saved);
-  Bitmap[] thumbs=new Bitmap[2];boolean[] active={true};dialog.setOnDismissListener(d->{active[0]=false;image.setImageDrawable(null);for(Bitmap bit:thumbs)if(bit!=null)bit.recycle();});dialog.setContentView(panel);dialog.show();
-  Window window=dialog.getWindow();if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(INK));window.setLayout(-1,-1);window.setStatusBarColor(INK);window.setNavigationBarColor(INK);androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,false);androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(panel,(view,insets)->{androidx.core.graphics.Insets safe=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()|androidx.core.view.WindowInsetsCompat.Type.displayCutout());view.setPadding(safe.left+dp(16),safe.top+dp(10),safe.right+dp(16),safe.bottom+dp(10));return insets;});androidx.core.view.ViewCompat.requestApplyInsets(panel);}
+  Bitmap[] thumbs=new Bitmap[2];boolean[] active={true};dialog.setOnDismissListener(d->{active[0]=false;image.setImageDrawable(null);for(Bitmap bit:thumbs)if(bit!=null)bit.recycle();});StudioSafeArea.show(dialog,panel,INK);
   before.setOnClickListener(v->{image.setImageBitmap(thumbs[0]);label.setText("ORIGINAL • source photograph");before.setBackground(ripple(0xff30281b,GOLD,18));before.setTextColor(GOLD);after.setBackground(ripple(PANEL,0xff34363c,18));after.setTextColor(Color.WHITE);});after.setOnClickListener(v->{image.setImageBitmap(thumbs[1]);label.setText(caption+" • ready to share");after.setBackground(ripple(0xff30281b,GOLD,18));after.setTextColor(GOLD);before.setBackground(ripple(PANEL,0xff34363c,18));before.setTextColor(Color.WHITE);});
   share.setOnClickListener(v->new SocialExport(this,studioWorker,enhanced).open());studio.setOnClickListener(v->{dialog.dismiss();openStudio(enhanced);});style.setOnClickListener(v->{dialog.dismiss();showStyles(original);});
   studioWorker.execute(()->{Bitmap a=null,b=null;try{a=PhotoStudio.load(getApplicationContext(),original,2000000);b=PhotoStudio.load(getApplicationContext(),enhanced,2000000);final Bitmap aa=a,bb=b;a=null;b=null;runOnUiThread(()->{if(!active[0]){aa.recycle();bb.recycle();return;}thumbs[0]=aa;thumbs[1]=bb;image.setImageBitmap(bb);loading.setVisibility(View.GONE);before.setEnabled(true);after.setEnabled(true);});}catch(Exception|OutOfMemoryError e){runOnUiThread(()->{if(active[0]){loading.setText("Preview unavailable");label.setText("Enhanced photo saved • preview unavailable");}});}finally{if(a!=null)a.recycle();if(b!=null)b.recycle();}});
@@ -468,7 +467,7 @@ public class MainActivity extends ComponentActivity {
  private void showStyles(Uri source){
   if(isDestroyed()||isFinishing()||styleBusy)return;
   armed=false;clearDirector();auto.setText(mode==DIRECTOR?"AI: PAUSED":"Auto: OFF");
-  android.app.Dialog dialog=new android.app.Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+  android.app.Dialog dialog=new android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar);
   LinearLayout sheet=new LinearLayout(this);sheet.setOrientation(1);sheet.setBackgroundColor(INK);sheet.setPadding(dp(18),dp(18),dp(18),dp(18));
   TextView brand=hubText("PROLENS AI  /  STYLE STUDIO",11,GOLD,true);brand.setLetterSpacing(.1f);sheet.addView(brand);
   TextView title=hubText("Discover your signature style",24,Color.WHITE,true);title.setPadding(0,dp(8),0,dp(5));sheet.addView(title);
@@ -483,7 +482,7 @@ public class MainActivity extends ComponentActivity {
   hubSection(body,"FREE • LOCAL COLOR FINISHES");
   String[] localNames={"Natural Glow","Luxury Editorial","Cinematic","Golden Hour"};int[] looks={1,3,4,11};
   for(int k=0;k<localNames.length;k++){final int look=looks[k];final String name=localNames[k];Button b=button(hubRow(body),name);b.setOnClickListener(v->{dialog.dismiss();applyLocalStyle(source,look,name);});}
-  dialog.setContentView(sheet);dialog.show();Window window=dialog.getWindow();if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(INK));window.setLayout(-1,-1);window.setStatusBarColor(INK);window.setNavigationBarColor(INK);}
+  StudioSafeArea.show(dialog,sheet,INK);
  }
  private void applyLocalStyle(Uri source,int look,String name){
   if(styleBusy)return;styleBusy=true;busy=true;status.setText("Applying "+name+" • on-device");shutter.setEnabled(false);flip.setEnabled(false);modeButton.setEnabled(false);
@@ -549,7 +548,7 @@ public class MainActivity extends ComponentActivity {
   SeekBar.OnSeekBarChangeListener listener=new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int value,boolean fromUser){if(fromUser)editor.changed();}public void onStartTrackingTouch(SeekBar s){}public void onStopTrackingTouch(SeekBar s){editor.changed();}};
   for(SeekBar s:sliders)s.setOnSeekBarChangeListener(listener);
   looks.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> parent,View view,int position,long id){editor.changed();}public void onNothingSelected(AdapterView<?> parent){}});
-  resetButton.setOnClickListener(v->editor.reset());saveButton.setOnClickListener(v->editor.save(false));shareButton.setOnClickListener(v->editor.save(true));dialog.setOnDismissListener(d->editor.dismiss());dialog.setContentView(root);dialog.show();Window w=dialog.getWindow();if(w!=null){w.setLayout(-1,-1);w.setStatusBarColor(INK);w.setNavigationBarColor(INK);}
+  resetButton.setOnClickListener(v->editor.reset());saveButton.setOnClickListener(v->editor.save(false));shareButton.setOnClickListener(v->editor.save(true));dialog.setOnDismissListener(d->editor.dismiss());StudioSafeArea.show(dialog,root,INK);
   editor.changed();
  }
  private void proMenu(){if(camera==null||busy||binding)return;String[] options={"Camera capabilities","White balance","Manual ISO + shutter","Reset automatic exposure / white balance / focus","Flash mode","Manual focus","Live exposure histogram","Selfie fill intensity"};new android.app.AlertDialog.Builder(this).setTitle("Pro controls").setItems(options,(d,i)->{if(camera==null)return;switch(i){case 0:capabilities();break;case 1:chooseWb();break;case 2:manualExposure();break;case 3:resetPro();break;case 4:chooseFlash();break;case 5:chooseFocus();break;case 6:toggleHistogram();break;case 7:if(front)chooseFill();else Toast.makeText(this,"Switch to front camera for screen fill",Toast.LENGTH_SHORT).show();break;}}).show();}

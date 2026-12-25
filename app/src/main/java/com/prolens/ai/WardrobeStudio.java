@@ -115,8 +115,8 @@ final class WardrobeStudio {
  }
  private android.app.Dialog premiumPage(LinearLayout content){
   android.app.Dialog d=new android.app.Dialog(host,android.R.style.Theme_Material_NoActionBar);
-  ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);scroll.addView(content,new ScrollView.LayoutParams(-1,-2));d.setContentView(scroll);d.show();
-  android.view.Window w=d.getWindow();if(w!=null){w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));w.setLayout(-1,-1);w.setStatusBarColor(BG);w.setNavigationBarColor(BG);w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
+  ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
+  StudioSafeArea.show(d,scroll,BG);
   return d;
  }
  private LinearLayout pageColumn(){LinearLayout l=column();l.setPadding(dp(20),dp(20),dp(20),dp(24));l.setBackgroundColor(BG);return l;}
@@ -159,7 +159,7 @@ final class WardrobeStudio {
   space(center,16);TextView name=smallLabel("P R O L E N S   A I",17,GOLD);name.setGravity(android.view.Gravity.CENTER);center.addView(name);
   space(center,5);TextView tagline=smallLabel("Your creative workspace",12,SOFT);tagline.setGravity(android.view.Gravity.CENTER);center.addView(tagline);
   space(center,22);ProgressBar progress=new ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);progress.setIndeterminate(true);progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(GOLD));center.addView(progress,new LinearLayout.LayoutParams(dp(80),dp(3)));
-  d.setContentView(frame);d.show();android.view.Window w=d.getWindow();if(w!=null){w.setLayout(-1,-1);w.setStatusBarColor(BG);w.setNavigationBarColor(BG);}
+  StudioSafeArea.show(d,frame,BG);
   logo.setScaleX(.78f);logo.setScaleY(.78f);logo.setAlpha(.15f);logo.setRotation(-35f);logo.animate().alpha(1f).scaleX(1f).scaleY(1f).rotation(0f).setDuration(650).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
   name.setAlpha(0f);tagline.setAlpha(0f);name.animate().alpha(1f).setStartDelay(170).setDuration(380).start();tagline.animate().alpha(1f).setStartDelay(300).setDuration(380).start();
   new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{if(d.isShowing())d.dismiss();if(alive())next.run();},1150);
