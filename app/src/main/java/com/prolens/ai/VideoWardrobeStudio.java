@@ -52,6 +52,7 @@ final class VideoWardrobeStudio {
  private void message(String title,String msg,Runnable back){if(alive())new AlertDialog.Builder(host).setTitle(title).setMessage(msg).setPositiveButton("OK",(d,k)->{if(back!=null)back.run();}).setOnCancelListener(d->{if(back!=null)back.run();}).show();}
  private static String error(Exception ex){return ex.getMessage()==null?"Unable to complete the request":ex.getMessage();}
  private void askPicker(String id,String name){if(busy||!alive())return;outfitId=id;outfitName=name;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("video/*");i.addCategory(Intent.CATEGORY_OPENABLE);host.startActivityForResult(i,PICK_VIDEO);}
+ void startCustom(){askPicker(null,null);}
  void choose(String id,String name){
   if(busy||!alive())return;
   new AlertDialog.Builder(host).setTitle("AI Video Wardrobe").setItems(new String[]{id==null?"Choose full video • custom outfit":"Choose full video • "+name,"My video jobs"},(d,which)->{if(which==0)askPicker(id,name);else history();}).setNegativeButton("Cancel",null).show();
@@ -181,7 +182,9 @@ final class VideoWardrobeStudio {
   resultButton(column,"Share video",false,()->{Uri saved=savedVideo(id);if(saved!=null)shareVideo(saved);else download(id,url,true,savedUri->{if(page.isShowing())status.setText("Saved in Movies/ProLensAI.");});});
   resultButton(column,"Back to creations",false,()->page.dismiss());
   ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);scroll.addView(column,new ScrollView.LayoutParams(-1,-2));
-  page.setOnDismissListener(d->{preview.stopPlayback();if(back!=null)back.run();else history();});StudioSafeArea.show(page,scroll,RESULT_BG);
+  final boolean[] navigating={false};
+  page.setOnDismissListener(d->{preview.stopPlayback();if(!navigating[0]){if(back!=null)back.run();else history();}});
+  StudioNavigation.show(page,scroll,StudioNavigation.CREATIONS,key->{if(busy)return;navigating[0]=true;page.dismiss();host.navigateStudio(key);});
  }
  private interface Saved {void accept(Uri uri);}
  private void download(String id,String url,boolean share,Saved completed){

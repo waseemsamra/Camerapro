@@ -113,11 +113,90 @@ final class WardrobeStudio {
  private android.app.Dialog accountDialog(LinearLayout content){
   android.app.Dialog d=new android.app.Dialog(host);d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);ScrollView scroll=new ScrollView(host);scroll.setFillViewport(false);scroll.addView(content);d.setContentView(scroll);d.show();android.view.Window w=d.getWindow();if(w!=null){w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));w.setLayout(Math.min(host.getResources().getDisplayMetrics().widthPixels-dp(24),dp(420)),-2);w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.setDimAmount(.7f);}return d;
  }
+ private android.app.Dialog navPage;
+ private String pendingNavigation;
+ private String sectionFor(LinearLayout content){
+  String title=content.getChildCount()>1&&content.getChildAt(1) instanceof TextView?((TextView)content.getChildAt(1)).getText().toString().toLowerCase(java.util.Locale.ROOT):"";
+  if(title.contains("creative workspace"))return StudioNavigation.DASHBOARD;
+  if(title.contains("ai video wardrobe"))return StudioNavigation.VIDEO_WARDROBE;
+  if(title.contains("creation"))return StudioNavigation.CREATIONS;
+  if(title.contains("plan")||title.contains("subscription"))return StudioNavigation.MEMBERSHIP;
+  if(title.contains("wallet")||title.contains("credit")||title.contains("withdraw"))return StudioNavigation.WALLET;
+  if(title.contains("account")||title.contains("profile")||title.contains("social"))return StudioNavigation.ACCOUNT;
+  if(title.contains("filter"))return StudioNavigation.FILTERS;
+  return StudioNavigation.WARDROBE;
+ }
  private android.app.Dialog premiumPage(LinearLayout content){
+  android.app.Dialog previous=navPage;
   android.app.Dialog d=new android.app.Dialog(host,android.R.style.Theme_Material_NoActionBar);
   ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
-  StudioSafeArea.show(d,scroll,BG);
+  // Attach the new page before releasing the old page: avoid flashing the camera behind menu transitions.
+  StudioNavigation.show(d,scroll,sectionFor(content),this::navigate);navPage=d;
+  if(previous!=null&&previous!=d&&previous.isShowing())previous.dismiss();
   return d;
+ }
+ private void closeNavigationPage(){android.app.Dialog old=navPage;navPage=null;if(old!=null&&old.isShowing())old.dismiss();}
+ void navigate(String key){
+  if(!alive()||running)return;
+  if(StudioNavigation.CAMERA.equals(key)){closeNavigationPage();return;}
+  if(StudioNavigation.VIDEO.equals(key)){closeNavigationPage();host.openVideoFromMenu();return;}
+  if(StudioNavigation.STYLES.equals(key)){closeNavigationPage();host.openStylesFromMenu();return;}
+  pendingNavigation=null;
+  async("Opening studio…",()->{load();return !refresh.isEmpty();},res->{
+   boolean signedIn=(Boolean)res;
+   if(!signedIn&&StudioNavigation.MEMBERSHIP.equals(key)){plansPage(false,()->{closeNavigationPage();openAccount();});return;}
+   if(!signedIn){pendingNavigation=key;accountEntry=true;closeNavigationPage();login();return;}
+   navigateSignedIn(key);
+  });
+ }
+ private void navigateSignedIn(String key){
+  accountEntry=true;
+  switch(key){
+   case StudioNavigation.DASHBOARD:accountHome();break;
+   case StudioNavigation.WARDROBE:accountEntry=false;portrait=null;showMenu();break;
+   case StudioNavigation.VIDEO_WARDROBE:videoHub();break;
+   case StudioNavigation.CREATIONS:creationsPage();break;
+   case StudioNavigation.WALLET:summary();break;
+   case StudioNavigation.MEMBERSHIP:plansPage(true,this::accountHome);break;
+   case StudioNavigation.FILTERS:filterStore();break;
+   case StudioNavigation.ACCOUNT:accountSettings();break;
+   default:accountHome();
+  }
+ }
+ private void accountSettings(){
+  async("Loading your account…",()->{ensureSession();return true;},ignored->{
+   LinearLayout l=pageColumn();heading(l,"My account",displayEmail());space(l,14);
+   accountButton(l,"Connected social accounts",true,this::socialAccounts);
+   accountButton(l,"Membership & plans",false,()->plansPage(true,this::accountSettings));
+   accountButton(l,"Wallet & credits",false,this::summary);
+   accountButton(l,"Sign out",false,()->{closeNavigationPage();pendingNavigation=null;async("Signing out…",()->{try{api("/v1/account/logout",new JSONObject());}catch(Exception ignoredFailure){}finally{forget();}return true;},v->login());});
+   accountButton(l,"Back to dashboard",false,this::accountHome);premiumPage(l);
+  });
+ }
+ private void videoHub(){
+  async("Loading your video creations…",()->api("/v1/video/history",null),res->{
+   JSONObject j=(JSONObject)res;LinearLayout l=pageColumn();heading(l,"AI Video Wardrobe","Create an AI-styled clip or replay your existing videos.");
+   accountButton(l,"+ Create new AI video",true,()->videoWardrobe().startCustom());
+   section(l,"YOUR VIDEO CREATIONS");JSONArray jobs=j.optJSONArray("jobs");
+   if(jobs==null||jobs.length()==0){LinearLayout c=premiumCard(l);c.addView(smallLabel("No videos yet",15,FG));c.addView(smallLabel("Your existing video edits will appear here.",12,SOFT));}
+   else for(int i=0;i<jobs.length();i++){JSONObject job=jobs.optJSONObject(i);if(job!=null)creationCard(l,job,()->{closeNavigationPage();openCreation(job,this::videoHub);});}
+   accountButton(l,"Refresh videos",false,this::videoHub);premiumPage(l);
+  });
+ }
+ private void creationsPage(){
+  async("Loading your creations…",()->api("/v1/account/summary",null),res->{
+   JSONObject j=(JSONObject)res;LinearLayout l=pageColumn();heading(l,"My creations","Open your completed outfits and AI videos.");
+   accountButton(l,"Refresh creations",false,this::creationsPage);
+   JSONArray history=j.optJSONArray("history");
+   if(history==null||history.length()==0){LinearLayout c=premiumCard(l);c.addView(smallLabel("No creations yet",15,FG));c.addView(smallLabel("Your completed and pending creations appear here.",12,SOFT));}
+   else for(int i=0;i<history.length();i++){JSONObject g=history.optJSONObject(i);if(g!=null)creationCard(l,g,()->{closeNavigationPage();openCreation(g,this::creationsPage);});}
+   accountButton(l,"My video jobs",true,()->{closeNavigationPage();videoWardrobe().history(this::creationsPage);});premiumPage(l);
+  });
+ }
+ private void creationCard(LinearLayout l,JSONObject g,Runnable action){
+  LinearLayout card=premiumCard(l);card.addView(smallLabel(g.optString("outfit_name","Outfit"),15,FG));
+  card.addView(smallLabel(g.optString("status")+"  •  "+creationDate(g.optString("created_at")),11,SOFT));card.addView(smallLabel("Open creation  ›",12,GOLD));
+  card.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x35ffffff),shape(CARD,0xff383a42,16),null));card.setFocusable(true);card.setContentDescription(g.optString("outfit_name","Outfit")+", "+g.optString("status")+", open creation");card.setOnClickListener(v->{if(!running)action.run();});
  }
  private LinearLayout pageColumn(){LinearLayout l=column();l.setPadding(dp(20),dp(20),dp(20),dp(24));l.setBackgroundColor(BG);return l;}
  private LinearLayout premiumCard(LinearLayout parent){
@@ -135,7 +214,7 @@ final class WardrobeStudio {
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);row.addView(tile,lp);tile.addView(smallLabel(title,15,GOLD));tile.addView(smallLabel(sub,12,SOFT));tile.setFocusable(true);tile.setContentDescription(title+", "+sub);tile.setOnClickListener(v->click.run());
  }
  private void creditCard(LinearLayout l,JSONObject j){LinearLayout card=premiumCard(l);card.setBackground(shape(0xff28231b,0xff695638,18));card.addView(smallLabel("AVAILABLE AI CREDITS",11,GOLD));TextView balance=smallLabel(j.has("credits")&&!j.isNull("credits")?String.format(java.util.Locale.US,"%,d",j.optLong("credits")):"Unavailable",32,GOLD);balance.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);card.addView(balance);String membership=j.optString("paid_until","");card.addView(smallLabel("Membership: "+(j.isNull("paid_until")||membership.isEmpty()?"Not active":membership.startsWith("9999-")?"Lifetime":creationDate(membership)),12,FG));}
- void openAccount(){if(!alive()||running)return;accountEntry=true;async("Opening account…",()->{load();return !refresh.isEmpty();},v->{if((Boolean)v)accountHome();else login();});}
+ void openAccount(){if(!alive()||running)return;pendingNavigation=null;accountEntry=true;async("Opening account…",()->{load();return !refresh.isEmpty();},v->{if((Boolean)v)accountHome();else login();});}
  private boolean startupShown=false;
  void promptSignInOnLaunch(Runnable ready){if(!alive()||startupShown)return;startupShown=true;welcomeAnimation(()->{if(alive())ready.run();});}
 
@@ -146,9 +225,9 @@ final class WardrobeStudio {
   EditText pass=field(l,"PASSWORD",registering?"At least 8 characters":"Enter your password",android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);pass.setAutofillHints(registering?"newPassword":View.AUTOFILL_HINT_PASSWORD);
   CheckBox reveal=new CheckBox(host);reveal.setText("Show password");reveal.setTextSize(11);reveal.setTextColor(SOFT);l.addView(reveal);reveal.setOnCheckedChangeListener((b,checked)->{pass.setTransformationMethod(checked?android.text.method.HideReturnsTransformationMethod.getInstance():android.text.method.PasswordTransformationMethod.getInstance());pass.setSelection(pass.length());});
   TextView feedback=smallLabel("",12,0xffffb0a1);l.addView(feedback);final android.app.Dialog[] holder=new android.app.Dialog[1];
-  Button submit=accountButton(l,registering?"Create account":"Sign in",true,()->{String e=email.getText().toString().trim(),p=pass.getText().toString();if(!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()){email.setError("Enter a valid email");return;}if(p.isEmpty()||(registering&&p.length()<8)){pass.setError(registering?"Use at least 8 characters":"Enter your password");return;}if(running)return;running=true;feedback.setText("Connecting securely…");worker.execute(()->{JSONObject result=null;Exception error=null;try{result=request(registering?"/v1/account/signup":"/v1/account/login",new JSONObject().put("email",e).put("password",p),"");boolean verify=result.optBoolean("verification_required");if(!verify){if(result.optString("access_token").isEmpty()||result.optString("refresh_token").isEmpty())throw new IOException("No account session returned");accept(result);}}catch(Exception ex){error=ex;}final JSONObject response=result;final Exception failure=error;host.runOnUiThread(()->{running=false;if(!alive()||holder[0]==null||!holder[0].isShowing())return;if(failure!=null){feedback.setText(failure.getMessage()==null?"Unable to connect. Try again.":failure.getMessage());return;}holder[0].dismiss();if(response.optBoolean("verification_required"))note("Check your email","Confirm your email, then return to sign in.",()->login(false,e));else if(accountEntry)welcomeAnimation(this::accountHome);else welcomeAnimation(this::showMenu);});});});
+  Button submit=accountButton(l,registering?"Create account":"Sign in",true,()->{String e=email.getText().toString().trim(),p=pass.getText().toString();if(!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()){email.setError("Enter a valid email");return;}if(p.isEmpty()||(registering&&p.length()<8)){pass.setError(registering?"Use at least 8 characters":"Enter your password");return;}if(running)return;running=true;feedback.setText("Connecting securely…");worker.execute(()->{JSONObject result=null;Exception error=null;try{result=request(registering?"/v1/account/signup":"/v1/account/login",new JSONObject().put("email",e).put("password",p),"");boolean verify=result.optBoolean("verification_required");if(!verify){if(result.optString("access_token").isEmpty()||result.optString("refresh_token").isEmpty())throw new IOException("No account session returned");accept(result);}}catch(Exception ex){error=ex;}final JSONObject response=result;final Exception failure=error;host.runOnUiThread(()->{running=false;if(!alive()||holder[0]==null||!holder[0].isShowing())return;if(failure!=null){feedback.setText(failure.getMessage()==null?"Unable to connect. Try again.":failure.getMessage());return;}holder[0].dismiss();if(response.optBoolean("verification_required"))note("Check your email","Confirm your email, then return to sign in.",()->login(false,e));else if(pendingNavigation!=null){String target=pendingNavigation;pendingNavigation=null;welcomeAnimation(()->navigateSignedIn(target));}else if(accountEntry)welcomeAnimation(this::accountHome);else welcomeAnimation(this::showMenu);});});});
   accountButton(l,registering?"Already registered? Sign in":"New here? Create account",false,()->{if(running)return;String e=email.getText().toString().trim();holder[0].dismiss();login(!registering,e);});
-  accountButton(l,"Continue to camera",false,()->{if(!running)holder[0].dismiss();});accountButton(l,"Plans & pricing",false,()->{if(!running){String e=email.getText().toString().trim();holder[0].dismiss();plansPage(false,()->login(registering,e));}});space(l,4);TextView footer=smallLabel("Your camera works offline. Cloud features require an account.",11,SOFT);footer.setGravity(android.view.Gravity.CENTER);l.addView(footer);holder[0]=accountDialog(l);holder[0].setCancelable(false);
+  accountButton(l,"Continue to camera",false,()->{if(!running){pendingNavigation=null;holder[0].dismiss();}});accountButton(l,"Plans & pricing",false,()->{if(!running){String e=email.getText().toString().trim();holder[0].dismiss();plansPage(false,()->login(registering,e));}});space(l,4);TextView footer=smallLabel("Your camera works offline. Cloud features require an account.",11,SOFT);footer.setGravity(android.view.Gravity.CENTER);l.addView(footer);holder[0]=accountDialog(l);holder[0].setCancelable(false);
  }
  private void welcomeAnimation(Runnable next){
   if(!alive())return;android.app.Dialog d=new android.app.Dialog(host,android.R.style.Theme_Material_NoActionBar);d.setCancelable(false);
@@ -167,38 +246,40 @@ final class WardrobeStudio {
  private String displayEmail(){try{String[] parts=access.split("\\.");JSONObject claims=new JSONObject(new String(Base64.decode(parts[1],Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING),StandardCharsets.UTF_8));return claims.optString("email","Signed-in account");}catch(Exception e){return "Signed-in account";}}
  private void accountHome(){async("Loading your account…",()->api("/v1/account/summary",null),res->{JSONObject j=(JSONObject)res;LinearLayout l=pageColumn();heading(l,"Your creative workspace",displayEmail());space(l,16);creditCard(l,j);
   section(l,"YOUR STUDIO");final android.app.Dialog[] holder=new android.app.Dialog[1];
-  featurePair(l,"Pro Camera","Capture your next creation",()->holder[0].dismiss(),"My wardrobe","Private & premium outfits",()->{holder[0].dismiss();accountEntry=false;showMenu();});
-  featurePair(l,"Wallet & history","Credits and recent activity",()->{holder[0].dismiss();summary();},"Plans & pricing","Compare Pro memberships",()->{holder[0].dismiss();plansPage(true,this::accountHome);});
-  section(l,"RECENT CREATIONS");JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("Your creations will appear here",14,FG));empty.addView(smallLabel("Explore the wardrobe to create your first outfit.",12,SOFT));}else for(int i=0;i<Math.min(3,history.length());i++){JSONObject g=history.optJSONObject(i);if(g!=null){LinearLayout card=premiumCard(l);card.addView(smallLabel(g.optString("outfit_name","Outfit"),15,FG));card.addView(smallLabel(g.optString("status")+"  •  "+creationDate(g.optString("created_at")),11,SOFT));card.addView(smallLabel("Open creation  ›",12,GOLD));card.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x35ffffff),shape(CARD,0xff383a42,16),null));card.setFocusable(true);card.setContentDescription(g.optString("outfit_name","Outfit")+", "+g.optString("status")+", open creation");card.setOnClickListener(v->{if(running)return;holder[0].dismiss();openCreation(g);});}}
+  featurePair(l,"Pro Camera","Capture your next creation",()->holder[0].dismiss(),"My wardrobe","Private & premium outfits",()->navigate(StudioNavigation.WARDROBE));
+  featurePair(l,"Wallet & history","Credits and recent activity",()->navigate(StudioNavigation.WALLET),"Plans & pricing","Compare Pro memberships",()->navigate(StudioNavigation.MEMBERSHIP));
+  section(l,"RECENT CREATIONS");JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("Your creations will appear here",14,FG));empty.addView(smallLabel("Explore the wardrobe to create your first outfit.",12,SOFT));}else for(int i=0;i<Math.min(3,history.length());i++){JSONObject g=history.optJSONObject(i);if(g!=null)creationCard(l,g,()->{closeNavigationPage();openCreation(g);});}
+  accountButton(l,"All creations",false,()->navigate(StudioNavigation.CREATIONS));
   accountButton(l,"My video creations",false,()->{holder[0].dismiss();videoWardrobe().history(this::accountHome);});
-  accountButton(l,"Refresh creations",false,()->{holder[0].dismiss();accountHome();});
-  accountButton(l,"AI Video Wardrobe",true,()->{holder[0].dismiss();videoWardrobe().choose(null,null);});
-  accountButton(l,"Premium filters • test store",true,()->{holder[0].dismiss();filterStore();});
-  section(l,"ACCOUNT");accountButton(l,"Connected social accounts",true,()->{holder[0].dismiss();socialAccounts();});
+  accountButton(l,"Refresh creations",false,this::accountHome);
+  accountButton(l,"AI Video Wardrobe",true,()->navigate(StudioNavigation.VIDEO_WARDROBE));
+  accountButton(l,"Premium filters • test store",true,()->navigate(StudioNavigation.FILTERS));
+  section(l,"ACCOUNT");accountButton(l,"Connected social accounts",true,this::socialAccounts);
   accountButton(l,"Sign out",false,()->{holder[0].dismiss();async("Signing out…",()->{try{api("/v1/account/logout",new JSONObject());}catch(Exception ignored){}finally{forget();}return true;},v->login());});
   accountButton(l,"Back to camera",true,()->holder[0].dismiss());holder[0]=premiumPage(l);
  });}
  private String creationDate(String timestamp){
   try{return java.time.OffsetDateTime.parse(timestamp).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy, h:mm a",java.util.Locale.getDefault()));}catch(Exception ignored){return timestamp;}
  }
- private void openCreation(JSONObject generation){
+ private void openCreation(JSONObject generation){openCreation(generation,this::accountHome);}
+ private void openCreation(JSONObject generation,Runnable back){
   String id=generation.optString("id");
-  if(id.isEmpty()){note("Creation unavailable","The generation has no saved ID.",this::accountHome);return;}
+  if(id.isEmpty()){note("Creation unavailable","The generation has no saved ID.",back);return;}
   async("Opening creation…",()->{
    try{return api("/v1/video/status?id="+Uri.encode(id),null);}
    catch(ApiError e){if(e.status==404)return null;throw e;}
   },result->{
-   if(result instanceof JSONObject){videoWardrobe().openJob((JSONObject)result,this::accountHome);return;}
+   if(result instanceof JSONObject){videoWardrobe().openJob((JSONObject)result,back);return;}
    note(generation.optString("outfit_name","Creation"),"Status: "+generation.optString("status")+
        "\nCreated: "+creationDate(generation.optString("created_at"))+"\nCredits: "+generation.optInt("credits")+
-       "\nPhoto results are saved in your gallery when generated; this older history entry does not contain a cloud preview.",this::accountHome);
+       "\nPhoto results are saved in your gallery when generated; this older history entry does not contain a cloud preview.",back);
   });
  }
  private void showMenu(){
   if(!alive()||running)return;if(access.isEmpty()&&refresh.isEmpty()){login();return;}
   LinearLayout l=pageColumn();heading(l,"Fashion studio","Your private and premium clothing collections.");space(l,16);final android.app.Dialog[] d=new android.app.Dialog[1];
   featurePair(l,"My clothes","Your private collection",()->{d[0].dismiss();shared=false;offset=0;filter="All";loadCatalog();},"Premium catalog","Explore shared outfits",()->{d[0].dismiss();shared=true;offset=0;filter="All";loadCatalog();});
-  accountButton(l,"AI Video Wardrobe",true,()->{d[0].dismiss();videoWardrobe().choose(null,null);});
+  accountButton(l,"AI Video Wardrobe",true,()->navigate(StudioNavigation.VIDEO_WARDROBE));
   accountButton(l,"Creator marketplace",true,()->{d[0].dismiss();marketHome();});
   section(l,"ADD TO YOUR LIBRARY");
   accountButton(l,"+ Add from gallery",true,()->{d[0].dismiss();pick(PICK_GARMENT);});
