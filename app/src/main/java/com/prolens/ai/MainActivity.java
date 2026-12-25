@@ -449,16 +449,7 @@ public class MainActivity extends ComponentActivity {
  private void studioMenu(){if(busy||binding)return;String[] opts={"Edit last captured photo","Import photo from Gallery","Open Studio after capture: "+(autoStudio?"ON":"OFF"),"Auto enhance JPEG copy: "+(autoEnhance?"ON":"OFF"),"Restore clarity on last photo","Camera Benchmark • 4 modes","Clothing library & account"};new android.app.AlertDialog.Builder(this).setTitle("Free Photo Studio").setItems(opts,(d,i)->{if(i==0){if(lastPhoto!=null)openStudio(lastPhoto);else Toast.makeText(this,"Capture or import a photo first",Toast.LENGTH_SHORT).show();}else if(i==1){Intent p=new Intent(Intent.ACTION_OPEN_DOCUMENT);p.setType("image/*");p.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(p,44);}else if(i==2){autoStudio=!autoStudio;Toast.makeText(this,autoStudio?"Studio opens after capture":"Studio is manual",Toast.LENGTH_SHORT).show();}else if(i==5){confirmBenchmark();}else if(i==6){openWardrobe(null);}else if(i==4){if(lastPhoto!=null)restoreClarity(lastPhoto);else Toast.makeText(this,"Capture a JPEG photo first",Toast.LENGTH_SHORT).show();}else{autoEnhance=!autoEnhance;Toast.makeText(this,autoEnhance?"Enhanced JPEG copy enabled (original retained)":"Automatic enhancement off",Toast.LENGTH_SHORT).show();}}).show();}
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(result==RESULT_OK&&data!=null&&data.getData()!=null){if(request==44)openStudio(data.getData());else if(request==45)showStyles(data.getData());else if(request==WardrobeStudio.PICK_GARMENT||request==WardrobeStudio.PICK_PORTRAIT||request==WardrobeStudio.PICK_FILTER||request==VideoWardrobeStudio.PICK_VIDEO)wardrobe().onPicked(request,data.getData());}}
  private SeekBar slider(LinearLayout panel,String label,int max,int init){TextView t=text(label,13);panel.addView(t);SeekBar bar=new SeekBar(this);bar.setMax(max);bar.setProgress(init);panel.addView(bar);return bar;}
- private static final String[][] STYLE_PACKS={
- {"natural","Natural Beauty","Flattering light • true-to-life portrait"},
- {"luxury","Luxury CEO","Tailored wardrobe • premium editorial"},
- {"glow","Influencer Glow","Radiant natural beauty • creator portrait"},
- {"timeless","Timeless Beauty","Refreshed appearance • natural texture"},
- {"fashion","Fashion Icon","Elegant wardrobe • editorial finish"},
- {"cinematic","Celebrity Look","Cinematic light • studio portrait"},
- {"arabian","Arabian Elegance","Sophisticated modest fashion • luxury"},
- {"travel","Travel Luxury","Resort-inspired outfit and surroundings"}
- };
+ private static final String[][] STYLE_PACKS=StyleCatalog.PACKS;
  private void openStyleHome(){
   if(busy||binding||countdown||styleBusy)return;armed=false;clearDirector();auto.setText(mode==DIRECTOR?"AI: PAUSED":"Auto: OFF");
   if(lastPhoto!=null){showStyles(lastPhoto.equals(beautyResult)&&beautyOriginal!=null?beautyOriginal:lastPhoto);return;}pickStylePhoto();
@@ -476,12 +467,43 @@ public class MainActivity extends ComponentActivity {
   LinearLayout wardrobeRow=controlRow(sheet);Button wardrobeButton=button(wardrobeRow,"Clothing library");wardrobeButton.setTextColor(GOLD);wardrobeButton.setOnClickListener(v->{dialog.dismiss();openWardrobe(source);});
 
   ScrollView scroll=new ScrollView(this);LinearLayout body=new LinearLayout(this);body.setOrientation(1);scroll.addView(body,new ScrollView.LayoutParams(-1,-2));sheet.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-  hubSection(body,"GENERATIVE AI • FULL TRANSFORMATIONS");
-  TextView info=hubText(styleVerified?"Cloud AI ready. Choose a theme to transform your photo.":"Use your ProLens account for cloud photo transformations. No upload without approval.",12,MUTED,false);info.setPadding(dp(4),0,dp(4),dp(8));body.addView(info);
-  LinearLayout styleRow=null;int styleIndex=0;for(String[] pack:STYLE_PACKS){if(styleIndex%2==0){styleRow=new LinearLayout(this);styleRow.setOrientation(0);body.addView(styleRow,new LinearLayout.LayoutParams(-1,-2));}styleIndex++;LinearLayout tile=new LinearLayout(this);tile.setOrientation(1);tile.setPadding(dp(12),dp(14),dp(12),dp(14));tile.setMinimumHeight(dp(128));tile.setBackground(ripple(PANEL,0xff34363c,15));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));styleRow.addView(tile,lp);tile.addView(hubText(styleVerified?"CLOUD AI":"STYLE COLLECTION",10,MUTED,true));tile.addView(hubText(pack[1],16,GOLD,true));tile.addView(hubText(pack[2],12,MUTED,false));tile.setFocusable(true);tile.setClickable(true);tile.setOnClickListener(v->{dialog.dismiss();verifyStyleSession(source,pack);});}
   hubSection(body,"FREE • LOCAL COLOR FINISHES");
-  String[] localNames={"Natural Glow","Luxury Editorial","Cinematic","Golden Hour"};int[] looks={1,3,4,11};
-  for(int k=0;k<localNames.length;k++){final int look=looks[k];final String name=localNames[k];Button b=button(hubRow(body),name);b.setOnClickListener(v->{dialog.dismiss();applyLocalStyle(source,look,name);});}
+  TextView freeInfo=hubText("On-device editing. No account or AI credits needed.",12,MUTED,false);body.addView(freeInfo);
+  Button previewLocal=button(hubRow(body),"Open live editing preview");previewLocal.setOnClickListener(v->{dialog.dismiss();openStudio(source);});
+  LinearLayout localRow=null;
+  for(int k=1;k<PhotoStudio.LOOKS.length;k++){if((k-1)%2==0)localRow=hubRow(body);final int look=k;final String name=PhotoStudio.LOOKS[k];Button local=button(localRow,name);local.setOnClickListener(v->{dialog.dismiss();applyLocalStyle(source,look,name);});}
+  hubSection(body,"AI STYLE COLLECTION • 50 LOOKS");
+  TextView info=hubText("Browse the collection. Cloud creation is restricted to eligible beta accounts; no photo is uploaded before approval.",12,MUTED,false);info.setPadding(dp(4),0,dp(4),dp(8));body.addView(info);
+  EditText search=new EditText(this);search.setSingleLine(true);search.setTextColor(Color.WHITE);search.setHintTextColor(MUTED);search.setTextSize(14);search.setHint("Search styles");search.setContentDescription("Search style collection");body.addView(search);
+  Spinner category=new Spinner(this);category.setContentDescription("Style category");ArrayAdapter<String> groups=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,StyleCatalog.CATEGORIES);category.setAdapter(groups);body.addView(category);
+  TextView count=hubText("",12,GOLD,false);body.addView(count);
+  LinearLayout grid=new LinearLayout(this);grid.setOrientation(1);body.addView(grid,new LinearLayout.LayoutParams(-1,-2));
+  android.content.SharedPreferences favPrefs=getSharedPreferences("prolens_style_favorites",MODE_PRIVATE);
+  java.util.Set<String> favorites=new java.util.HashSet<>(favPrefs.getStringSet("ids",java.util.Collections.emptySet()));
+  final Runnable[] render={null};render[0]=()->{
+   grid.removeAllViews();String chosen=category.getSelectedItem()==null?"All":String.valueOf(category.getSelectedItem());String query=search.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+   LinearLayout row=null;int shown=0;
+   for(String[] pack:STYLE_PACKS){
+    if("Favorites".equals(chosen)&&!favorites.contains(pack[0]))continue;
+    if(!"All".equals(chosen)&&!"Favorites".equals(chosen)&&!pack[3].equals(chosen))continue;
+    if(!(pack[1]+" "+pack[2]+" "+pack[3]).toLowerCase(java.util.Locale.ROOT).contains(query))continue;
+    if(shown%2==0){row=new LinearLayout(this);row.setOrientation(0);grid.addView(row,new LinearLayout.LayoutParams(-1,-2));}
+    shown++;
+    LinearLayout tile=new LinearLayout(this);tile.setOrientation(1);tile.setPadding(dp(10),dp(10),dp(10),dp(10));tile.setMinimumHeight(dp(144));tile.setBackground(ripple(PANEL,0xff34363c,15));
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));row.addView(tile,lp);
+    tile.addView(hubText("AI • BETA",10,MUTED,true));tile.addView(hubText(pack[1],16,GOLD,true));tile.addView(hubText(pack[2],12,MUTED,false));tile.setFocusable(true);tile.setClickable(true);
+    tile.setOnClickListener(v->{dialog.dismiss();verifyStyleSession(source,pack);});
+    LinearLayout buttons=new LinearLayout(this);tile.addView(buttons);
+    Button choose=button(buttons,"Create");choose.setTextColor(GOLD);choose.setOnClickListener(v->{dialog.dismiss();verifyStyleSession(source,pack);});
+    Button favorite=button(buttons,favorites.contains(pack[0])?"★":"☆");favorite.setContentDescription((favorites.contains(pack[0])?"Remove favorite ":"Add favorite ")+pack[1]);
+    favorite.setOnClickListener(v->{if(!favorites.add(pack[0]))favorites.remove(pack[0]);favPrefs.edit().putStringSet("ids",new java.util.HashSet<>(favorites)).apply();if("Favorites".equals(String.valueOf(category.getSelectedItem()))){render[0].run();}else{favorite.setText(favorites.contains(pack[0])?"★":"☆");favorite.setContentDescription((favorites.contains(pack[0])?"Remove favorite ":"Add favorite ")+pack[1]);}});
+   }
+   count.setText(shown+" of "+STYLE_PACKS.length+" styles");if(shown==0)grid.addView(hubText("No matching styles",14,MUTED,false));
+   else if(shown%2==1)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+  };
+  category.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int i,long id){render[0].run();}public void onNothingSelected(AdapterView<?> p){}});
+  search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){render[0].run();}public void afterTextChanged(android.text.Editable e){}});
+  render[0].run();
   StudioSafeArea.show(dialog,sheet,INK);
  }
  private void applyLocalStyle(Uri source,int look,String name){

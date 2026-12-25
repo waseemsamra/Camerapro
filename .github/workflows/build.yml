@@ -29,8 +29,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Run payment, marketplace and social backend unit tests
-        run: python3 -m unittest discover -s server -p 'test_*_api.py'
+      - name: Run commercial backend and style catalog unit tests
+        run: python3 -m unittest discover -s server -p 'test_*.py'
       - run: gradle :app:assembleDebug --no-daemon
         env:
           PROLENS_ACCOUNT_BASE_URL: ${{ vars.PROLENS_ACCOUNT_BASE_URL }}
@@ -45,17 +45,17 @@ jobs:
           if-no-files-found: error
 
       - name: Build unsigned release bundle
-        if: github.ref_name == 'play-release-v5'
+        if: github.ref_name == 'play-release-v5' || github.ref_name == 'commercial-sprint-v1'
         run: gradle :app:bundleRelease --no-daemon
       - name: Upload unsigned bundle for validation only
-        if: github.ref_name == 'play-release-v5'
+        if: github.ref_name == 'play-release-v5' || github.ref_name == 'commercial-sprint-v1'
         uses: actions/upload-artifact@v4
         with:
           name: ProLensAI-UNSIGNED-release-bundle-${{ github.run_number }}-${{ github.run_attempt }}
           path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
       - name: Verify 16 KB native library alignment
-        if: github.ref_name == 'play-release-v5'
+        if: github.ref_name == 'play-release-v5' || github.ref_name == 'commercial-sprint-v1'
         shell: bash
         run: |
           set -euo pipefail

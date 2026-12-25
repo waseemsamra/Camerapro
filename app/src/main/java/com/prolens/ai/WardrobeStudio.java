@@ -137,7 +137,7 @@ final class WardrobeStudio {
  private void creditCard(LinearLayout l,JSONObject j){LinearLayout card=premiumCard(l);card.setBackground(shape(0xff28231b,0xff695638,18));card.addView(smallLabel("AVAILABLE AI CREDITS",11,GOLD));TextView balance=smallLabel(j.has("credits")&&!j.isNull("credits")?String.format(java.util.Locale.US,"%,d",j.optLong("credits")):"Unavailable",32,GOLD);balance.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);card.addView(balance);card.addView(smallLabel("Membership: "+(j.isNull("paid_until")?"Not active":j.optString("paid_until")),12,FG));}
  void openAccount(){if(!alive()||running)return;accountEntry=true;async("Opening account…",()->{load();return !refresh.isEmpty();},v->{if((Boolean)v)accountHome();else login();});}
  private boolean startupShown=false;
- void promptSignInOnLaunch(Runnable ready){if(!alive()||startupShown)return;startupShown=true;welcomeAnimation(()->{worker.execute(()->{load();boolean missing=refresh.isEmpty();host.runOnUiThread(()->{if(!alive())return;ready.run();if(missing&&!running){accountEntry=true;login();}});});});}
+ void promptSignInOnLaunch(Runnable ready){if(!alive()||startupShown)return;startupShown=true;welcomeAnimation(()->{if(alive())ready.run();});}
 
  private void login(){login(false,"");}
  private void login(boolean registering,String previousEmail){
@@ -148,7 +148,7 @@ final class WardrobeStudio {
   TextView feedback=smallLabel("",12,0xffffb0a1);l.addView(feedback);final android.app.Dialog[] holder=new android.app.Dialog[1];
   Button submit=accountButton(l,registering?"Create account":"Sign in",true,()->{String e=email.getText().toString().trim(),p=pass.getText().toString();if(!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()){email.setError("Enter a valid email");return;}if(p.isEmpty()||(registering&&p.length()<8)){pass.setError(registering?"Use at least 8 characters":"Enter your password");return;}if(running)return;running=true;feedback.setText("Connecting securely…");worker.execute(()->{JSONObject result=null;Exception error=null;try{result=request(registering?"/v1/account/signup":"/v1/account/login",new JSONObject().put("email",e).put("password",p),"");boolean verify=result.optBoolean("verification_required");if(!verify){if(result.optString("access_token").isEmpty()||result.optString("refresh_token").isEmpty())throw new IOException("No account session returned");accept(result);}}catch(Exception ex){error=ex;}final JSONObject response=result;final Exception failure=error;host.runOnUiThread(()->{running=false;if(!alive()||holder[0]==null||!holder[0].isShowing())return;if(failure!=null){feedback.setText(failure.getMessage()==null?"Unable to connect. Try again.":failure.getMessage());return;}holder[0].dismiss();if(response.optBoolean("verification_required"))note("Check your email","Confirm your email, then return to sign in.",()->login(false,e));else if(accountEntry)welcomeAnimation(this::accountHome);else welcomeAnimation(this::showMenu);});});});
   accountButton(l,registering?"Already registered? Sign in":"New here? Create account",false,()->{if(running)return;String e=email.getText().toString().trim();holder[0].dismiss();login(!registering,e);});
-  accountButton(l,"Continue to camera",false,()->{if(!running)holder[0].dismiss();});space(l,4);TextView footer=smallLabel("Your camera works offline. Cloud features require an account.",11,SOFT);footer.setGravity(android.view.Gravity.CENTER);l.addView(footer);holder[0]=accountDialog(l);holder[0].setCancelable(false);
+  accountButton(l,"Continue to camera",false,()->{if(!running)holder[0].dismiss();});accountButton(l,"Plans & pricing",false,()->{if(!running){String e=email.getText().toString().trim();holder[0].dismiss();plansPage(false,()->login(registering,e));}});space(l,4);TextView footer=smallLabel("Your camera works offline. Cloud features require an account.",11,SOFT);footer.setGravity(android.view.Gravity.CENTER);l.addView(footer);holder[0]=accountDialog(l);holder[0].setCancelable(false);
  }
  private void welcomeAnimation(Runnable next){
   if(!alive())return;android.app.Dialog d=new android.app.Dialog(host,android.R.style.Theme_Material_NoActionBar);d.setCancelable(false);
@@ -168,7 +168,7 @@ final class WardrobeStudio {
  private void accountHome(){async("Loading your account…",()->api("/v1/account/summary",null),res->{JSONObject j=(JSONObject)res;LinearLayout l=pageColumn();heading(l,"Your creative workspace",displayEmail());space(l,16);creditCard(l,j);
   section(l,"YOUR STUDIO");final android.app.Dialog[] holder=new android.app.Dialog[1];
   featurePair(l,"Pro Camera","Capture your next creation",()->holder[0].dismiss(),"My wardrobe","Private & premium outfits",()->{holder[0].dismiss();accountEntry=false;showMenu();});
-  featurePair(l,"Wallet & history","Credits and recent activity",()->{holder[0].dismiss();summary();},"Refresh account","Update your membership",()->{holder[0].dismiss();accountHome();});
+  featurePair(l,"Wallet & history","Credits and recent activity",()->{holder[0].dismiss();summary();},"Plans & pricing","Compare Pro memberships",()->{holder[0].dismiss();plansPage(true,this::accountHome);});
   section(l,"RECENT CREATIONS");JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("Your creations will appear here",14,FG));empty.addView(smallLabel("Explore the wardrobe to create your first outfit.",12,SOFT));}else for(int i=0;i<Math.min(3,history.length());i++){JSONObject g=history.optJSONObject(i);if(g!=null){LinearLayout card=premiumCard(l);card.addView(smallLabel(g.optString("outfit_name","Outfit"),15,FG));card.addView(smallLabel(g.optString("status")+"  •  "+g.optString("created_at"),11,SOFT));}}
   accountButton(l,"AI Video Wardrobe",true,()->{holder[0].dismiss();videoWardrobe().choose(null,null);});
   accountButton(l,"Premium filters • test store",true,()->{holder[0].dismiss();filterStore();});
@@ -301,7 +301,8 @@ final class WardrobeStudio {
  }
  private void summary(){async("Loading your account…",()->api("/v1/account/summary",null),res->{JSONObject j=(JSONObject)res;LinearLayout l=pageColumn();heading(l,"My wallet","Manage your AI credits and membership.");space(l,14);creditCard(l,j);
   final android.app.Dialog[] d=new android.app.Dialog[1];
-  accountButton(l,"Purchase AI credits",true,()->{d[0].dismiss();purchasePage();});
+  accountButton(l,"Plans & pricing",true,()->{d[0].dismiss();plansPage(true,this::summary);});
+  accountButton(l,"Purchase AI credits",false,()->{d[0].dismiss();purchasePage();});
   accountButton(l,"Transfer credits & marketplace",false,()->{d[0].dismiss();marketHome();});
   section(l,"CREATOR EARNINGS");LinearLayout earnings=premiumCard(l);earnings.addView(smallLabel("Real-money earnings • Not activated",15,FG));earnings.addView(smallLabel("AI credits cannot be converted into cash. Creator earnings and withdrawal availability will be shown here after provider approval.",12,SOFT));
   accountButton(earnings,"Withdrawal options",false,()->{d[0].dismiss();withdrawalPage();});
@@ -311,13 +312,24 @@ final class WardrobeStudio {
   accountButton(l,"Back",true,()->{d[0].dismiss();if(accountEntry)accountHome();else showMenu();});d[0]=premiumPage(l);
  });}
 
+ private void plansPage(boolean signedIn,Runnable back){
+  if(!alive())return;LinearLayout l=pageColumn();heading(l,"Choose your plan","Free camera. Optional Pro membership.");space(l,14);
+  LinearLayout free=premiumCard(l);free.addView(smallLabel("FREE • AED 0",19,GOLD));free.addView(smallLabel("Camera, local HDR/night modes, free color finishes and offline photo editing. No subscription required.",13,FG));
+  LinearLayout pro=premiumCard(l);pro.setBackground(shape(0xff28231b,0xff695638,18));pro.addView(smallLabel("PRO",20,GOLD));pro.addView(smallLabel("Premium wardrobe membership and access to eligible separately metered AI services when activated. Cloud generation uses additional credits.",13,FG));
+  TextView state=smallLabel(signedIn?"Checking beta availability…":"Pro subscriptions are coming soon. Sign in to check beta eligibility.",13,GOLD);l.addView(state);
+  Button[] plans={accountButton(l,"Monthly • AED 19.99 (proposed)",true,()->{}),accountButton(l,"Annual • AED 179.99 (proposed)",true,()->{})};
+  for(Button btn:plans)btn.setEnabled(false);
+  l.addView(smallLabel("Indicative UAE prices, not active offers. Actual localized prices and renewal terms will be provided by Google Play. No AI credits are included.",12,SOFT));
+  final android.app.Dialog[] d=new android.app.Dialog[1];accountButton(l,"Back",false,()->{d[0].dismiss();back.run();});d[0]=premiumPage(l);
+  if(signedIn){PlaySubscriptionStore store=new PlaySubscriptionStore(host,worker,(path,body)->api(path,body),state,plans);d[0].setOnDismissListener(x->store.close());store.start();}
+ }
  private void purchasePage(){
   if(!alive())return;LinearLayout l=pageColumn();heading(l,"Purchase AI credits","Secure Google Play checkout • UAE payment methods");space(l,14);
   LinearLayout information=premiumCard(l);information.addView(smallLabel("GOOGLE PLAY BILLING",12,GOLD));information.addView(smallLabel("e& (Etisalat), du and eligible cards may appear in Google's checkout. Carrier eligibility is determined by Google Play.",13,FG));information.addView(smallLabel("License-test only. Do not pay with real money until live billing is approved.",12,SOFT));
   TextView state=smallLabel("Checking implementation status…",13,GOLD);l.addView(state);
   Button[] packages=new Button[PlayCreditStore.AMOUNTS.length];
   section(l,"CREDIT PACKAGES");
-  for(int i=0;i<packages.length;i++){packages[i]=accountButton(l,String.format(java.util.Locale.US,"%,d credits • Price not configured",PlayCreditStore.AMOUNTS[i]),false,()->{});packages[i].setEnabled(false);}
+  String[] prices={"12.99","54.99","99.99","449.99","849.99"};for(int i=0;i<packages.length;i++){packages[i]=accountButton(l,String.format(java.util.Locale.US,"%,d credits • AED %s (proposed)",PlayCreditStore.AMOUNTS[i],prices[i]),false,()->{});packages[i].setEnabled(false);}
   l.addView(smallLabel("Prices will be supplied by Google Play. Credits are for digital services only and cannot be withdrawn.",12,SOFT));
   final android.app.Dialog[] d=new android.app.Dialog[1];
   accountButton(l,"Back to wallet",false,()->{d[0].dismiss();summary();});

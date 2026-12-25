@@ -33,9 +33,9 @@ final class PlayCreditStore {
   message("Checking payment configuration…");
   worker.execute(()->{try{
    JSONObject config=backend.call("/v1/payments/config",null);
-   ui(()->{if(!config.optBoolean("play_test_enabled")||config.optBoolean("live_payments_enabled")){message("IMPLEMENTATION REQUIRED • Google Play test billing is not activated.");return;}
+   ui(()->{if(!config.optBoolean("play_test_enabled")||config.optBoolean("live_payments_enabled",true)){message("AI credit checkout coming soon. Beta test billing is not enabled.");return;}
     account=config.optString("account_id");if(!account.matches("[a-f0-9]{64}")){message("Payment account configuration unavailable.");return;}connect();});
-  }catch(Exception e){ui(()->message("IMPLEMENTATION REQUIRED • Payment backend is not connected."));}});
+  }catch(Exception e){ui(()->message("Payment backend is not connected."));}});
  }
  private void connect(){
   client=BillingClient.newBuilder(host).setListener((result,purchases)->ui(()->{
@@ -47,7 +47,7 @@ final class PlayCreditStore {
   })).enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).build();
   client.startConnection(new BillingClientStateListener(){
    public void onBillingSetupFinished(BillingResult result){ui(()->{
-    if(result.getResponseCode()!=BillingClient.BillingResponseCode.OK){message("IMPLEMENTATION REQUIRED • Play Store billing unavailable.");return;}
+    if(result.getResponseCode()!=BillingClient.BillingResponseCode.OK){message("Play Store billing unavailable.");return;}
     ready=true;loadProducts();restore();
    });}
    public void onBillingServiceDisconnected(){ui(()->{ready=false;updateButtons();message("Play Store disconnected. Reopen the store to retry.");});}
@@ -64,13 +64,13 @@ final class PlayCreditStore {
   List<QueryProductDetailsParams.Product> list=new ArrayList<>();
   for(String id:IDS)list.add(QueryProductDetailsParams.Product.newBuilder().setProductId(id).setProductType(BillingClient.ProductType.INAPP).build());
   client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(list).build(),(result,details)->ui(()->{
-   if(result.getResponseCode()!=BillingClient.BillingResponseCode.OK){message("IMPLEMENTATION REQUIRED • Product catalogue unavailable.");return;}
+   if(result.getResponseCode()!=BillingClient.BillingResponseCode.OK){message("Product catalogue unavailable.");return;}
    products.clear();
    for(ProductDetails p:details.getProductDetailsList()){
     int i=Arrays.asList(IDS).indexOf(p.getProductId());ProductDetails.OneTimePurchaseOfferDetails o=offer(p);
     if(i>=0&&o!=null){products.put(i,p);buttons[i].setText(String.format(Locale.US,"%,d credits • %s",AMOUNTS[i],o.getFormattedPrice()));final int index=i;buttons[i].setOnClickListener(v->launch(index));}
    }
-   updateButtons();if(!verifying)message(products.isEmpty()?"IMPLEMENTATION REQUIRED • Create the products in Play Console.":"Test checkout • Use a Google Play license tester and a test payment method.");
+   updateButtons();if(!verifying)message(products.isEmpty()?"Create the products in Play Console.":"Test checkout • Use a Google Play license tester and a test payment method.");
   }));
  }
  private void launch(int index){
