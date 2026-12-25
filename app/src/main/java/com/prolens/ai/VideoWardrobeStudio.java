@@ -48,7 +48,8 @@ final class VideoWardrobeStudio {
  private static final String[] SCENE_LABELS={"Keep original scene","Luxury café","Executive lounge","Rooftop sunset"};
  VideoWardrobeStudio(MainActivity host,ExecutorService worker,Api api,Session session){this.host=host;this.worker=worker;this.api=api;this.session=session;}
  private boolean alive(){return !host.isFinishing()&&!host.isDestroyed();}
- private void message(String title,String msg){if(alive())new AlertDialog.Builder(host).setTitle(title).setMessage(msg).setPositiveButton("OK",null).show();}
+ private void message(String title,String msg){message(title,msg,null);}
+ private void message(String title,String msg,Runnable back){if(alive())new AlertDialog.Builder(host).setTitle(title).setMessage(msg).setPositiveButton("OK",(d,k)->{if(back!=null)back.run();}).setOnCancelListener(d->{if(back!=null)back.run();}).show();}
  private static String error(Exception ex){return ex.getMessage()==null?"Unable to complete the request":ex.getMessage();}
  private void askPicker(String id,String name){if(busy||!alive())return;outfitId=id;outfitName=name;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("video/*");i.addCategory(Intent.CATEGORY_OPENABLE);host.startActivityForResult(i,PICK_VIDEO);}
  void choose(String id,String name){
@@ -63,6 +64,7 @@ final class VideoWardrobeStudio {
   final String id=outfitId,name=outfitName;busy=true;
   worker.execute(()->{try{long ms=duration(host,source);if(ms<3000||ms>30000)throw new IOException("Choose a complete 3–30 second video. Longer videos are not trimmed automatically.");JSONObject config=api.request("/v1/video/config",null);if(!config.optBoolean("enabled"))throw new IOException("AI Video Wardrobe is not activated on the server yet.");main.post(()->{busy=false;if(alive())form(source,ms,id,name);});}catch(Exception ex){main.post(()->{busy=false;message("Video wardrobe",error(ex));});}});
  }
+ private int dp(int n){return Math.round(host.getResources().getDisplayMetrics().density*n);}
  private void form(Uri source,long ms,String id,String name){
   LinearLayout l=new LinearLayout(host);l.setOrientation(1);int pad=(int)(18*host.getResources().getDisplayMetrics().density);l.setPadding(pad,pad,pad,pad);
   TextView detail=new TextView(host);detail.setText(String.format(java.util.Locale.US,"Full clip • %.1f seconds\nYour original stays untouched. Original audio retained by the model.",ms/1000.0));l.addView(detail);
@@ -70,7 +72,7 @@ final class VideoWardrobeStudio {
   Spinner scene=new Spinner(host);scene.setAdapter(new ArrayAdapter<>(host,android.R.layout.simple_spinner_dropdown_item,SCENE_LABELS));l.addView(scene);
   Spinner resolution=new Spinner(host);resolution.setAdapter(new ArrayAdapter<>(host,android.R.layout.simple_spinner_dropdown_item,new String[]{"720p • lower cost","1080p • higher quality"}));l.addView(resolution);
   CheckBox consent=new CheckBox(host);consent.setText("I have permission to send this footage and outfit to fal for AI editing.");l.addView(consent);
-  AlertDialog d=new AlertDialog.Builder(host).setTitle("Video styling").setView(l).setNegativeButton("Cancel",null).setPositiveButton("Get credit quote",null).create();
+  AlertDialog d=new AlertDialog.Builder(host).setTitle("Video styling").setView(StudioSafeArea.scrollForm(l)).setNegativeButton("Cancel",null).setPositiveButton("Get credit quote",null).create();
   d.setOnShowListener(v->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{String desc=custom.getText().toString().trim();if(id==null&&desc.isEmpty()){custom.setError("Describe the outfit");return;}if(!consent.isChecked()){consent.setError("Permission required");return;}
    try{JSONObject meta=new JSONObject().put("duration_ms",ms).put("scene",SCENES[scene.getSelectedItemPosition()]).put("resolution",resolution.getSelectedItemPosition()==0?"720p":"1080p").put("rights_confirmed",true).put("job_id",UUID.randomUUID().toString());if(id!=null)meta.put("outfit_id",id);else meta.put("custom_outfit",desc);d.dismiss();quote(source,meta);}catch(JSONException e){message("Video wardrobe","Invalid video settings");}
   }));d.show();
@@ -107,20 +109,83 @@ final class VideoWardrobeStudio {
   ProgressDialog p=ProgressDialog.show(host,"AI Video Wardrobe","Uploading full recording and reserving credits…",true,false);
   worker.execute(()->{try{JSONObject row=send(file,meta);main.post(()->{busy=false;p.dismiss();if(alive())job(row);});}catch(Exception ex){main.post(()->{busy=false;p.dismiss();if(!alive())return;new AlertDialog.Builder(host).setTitle("Submission not confirmed").setMessage(error(ex)+"\nCheck My video jobs before starting again to avoid a duplicate charge.").setPositiveButton("My jobs",(d,k)->history()).setNegativeButton("Close",null).show();});}finally{file.delete();}});
  }
- void history(){
-  if(busy||!alive())return;busy=true;worker.execute(()->{try{JSONArray jobs=api.request("/v1/video/history",null).optJSONArray("jobs");main.post(()->{busy=false;if(!alive())return;if(jobs==null||jobs.length()==0){message("My video jobs","No video edits yet.");return;}String[] labels=new String[jobs.length()];for(int i=0;i<labels.length;i++){JSONObject j=jobs.optJSONObject(i);labels[i]=j.optString("outfit_name","Video")+" • "+j.optString("status")+" • "+j.optInt("credits")+" credits";}new AlertDialog.Builder(host).setTitle("My video jobs").setItems(labels,(d,k)->job(jobs.optJSONObject(k))).setNegativeButton("Close",null).show();});}catch(Exception ex){main.post(()->{busy=false;message("Video jobs",error(ex));});}});
+ void history(){history(null);}
+ void history(Runnable back){
+  if(busy||!alive())return;busy=true;
+  ProgressDialog progress=ProgressDialog.show(host,"My video creations","Loading your videos…",true,false);
+  worker.execute(()->{try{
+   JSONArray jobs=api.request("/v1/video/history",null).optJSONArray("jobs");
+   main.post(()->{busy=false;if(!alive())return;progress.dismiss();
+    if(jobs==null||jobs.length()==0){message("My video creations","No video edits yet.",back);return;}
+    String[] labels=new String[jobs.length()];
+    for(int i=0;i<labels.length;i++){JSONObject j=jobs.optJSONObject(i);labels[i]=j==null?"Unavailable":j.optString("outfit_name","Video")+" • "+j.optString("status")+" • "+j.optInt("credits")+" credits";}
+    new AlertDialog.Builder(host).setTitle("My video creations").setItems(labels,(d,k)->openJob(jobs.optJSONObject(k),()->history(back))).setNegativeButton("Back",(d,k)->{if(back!=null)back.run();}).setOnCancelListener(d->{if(back!=null)back.run();}).show();
+   });
+  }catch(Exception ex){main.post(()->{busy=false;if(!alive())return;progress.dismiss();message("Video jobs",error(ex),back);});}});
  }
- private void job(JSONObject row){
-  if(!alive()||row==null)return;String id=row.optString("id"),state=row.optString("status");
-  if("completed".equals(state)){new AlertDialog.Builder(host).setTitle("Your video is ready").setMessage("Save the edited copy to your gallery. Your original is unchanged.").setPositiveButton("Save & share",(d,k)->download(row.optString("video_url"))).setNeutralButton("My jobs",(d,k)->history()).setNegativeButton("Close",null).show();return;}
-  if("failed".equals(state)){message("Video generation failed","The reserved generation credits have been returned. Your original is unchanged.");return;}
-  if("submission_unknown".equals(state)||"submitting".equals(state)){message("Submission pending review","Do not start another paid edit for this video yet. Open My video jobs to refresh; contact support if the status remains unchanged.");return;}
-  AlertDialog dialog=new AlertDialog.Builder(host).setTitle("Generating video").setMessage("Status: "+state+"\nYou can close this window and return to My video jobs at any time.").setNegativeButton("Close",null).setPositiveButton("Refresh",null).create();
-  final Runnable[] poll=new Runnable[1];poll[0]=()->{if(!alive()||!dialog.isShowing()||busy)return;busy=true;worker.execute(()->{try{JSONObject next=api.request("/v1/video/status?id="+Uri.encode(id),null);main.post(()->{busy=false;if(!alive()||!dialog.isShowing())return;String s=next.optString("status");if("queued".equals(s)||"processing".equals(s)){dialog.setMessage("Status: "+s+"\nThe full video is being edited. You may safely close this screen.");main.postDelayed(poll[0],8000);}else{dialog.dismiss();job(next);}});}catch(Exception ex){main.post(()->{busy=false;if(dialog.isShowing())dialog.setMessage("Unable to refresh. Tap Refresh to check the same existing job.");});}});};
-  dialog.setOnShowListener(v->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{main.removeCallbacks(poll[0]);poll[0].run();});main.postDelayed(poll[0],3000);});dialog.setOnDismissListener(v->main.removeCallbacks(poll[0]));dialog.show();
+ void openJob(JSONObject row,Runnable back){job(row,back);}
+ private void job(JSONObject row){job(row,null);}
+ private void job(JSONObject row,Runnable back){
+  if(!alive()||row==null){if(back!=null)back.run();return;}
+  String id=row.optString("id"),state=row.optString("status");
+  if("completed".equals(state)){resultPage(row,back);return;}
+  if("failed".equals(state)){message("Video generation failed","The reserved generation credits have been returned. Your original is unchanged.",back);return;}
+  if("submission_unknown".equals(state)||"submitting".equals(state)){message("Submission pending review","Do not start another paid edit for this video yet. Open My video creations to refresh; contact support if the status remains unchanged.",back);return;}
+  AlertDialog dialog=new AlertDialog.Builder(host).setTitle("Generating video").setMessage("Status: "+state+"\nYou can close this window and return to My video creations at any time.").setNegativeButton("Back",(d,k)->{if(back!=null)back.run();}).setPositiveButton("Refresh",null).create();
+  final Runnable[] poll=new Runnable[1];poll[0]=()->{if(!alive()||!dialog.isShowing()||busy)return;busy=true;worker.execute(()->{try{JSONObject next=api.request("/v1/video/status?id="+Uri.encode(id),null);main.post(()->{busy=false;if(!alive()||!dialog.isShowing())return;String s=next.optString("status");if("queued".equals(s)||"processing".equals(s)){dialog.setMessage("Status: "+s+"\nThe full video is being edited. You may safely close this screen.");main.postDelayed(poll[0],8000);}else{dialog.dismiss();job(next,back);}});}catch(Exception ex){main.post(()->{busy=false;if(dialog.isShowing())dialog.setMessage("Unable to refresh. Tap Refresh to check the same existing job.");});}});};
+  dialog.setOnShowListener(v->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(x->{main.removeCallbacks(poll[0]);poll[0].run();});main.postDelayed(poll[0],3000);});dialog.setOnCancelListener(d->{if(back!=null)back.run();});dialog.setOnDismissListener(d->main.removeCallbacks(poll[0]));dialog.show();
  }
- private void download(String url){
+ private static final int RESULT_BG=0xff101114,RESULT_GOLD=0xffe5c68c,RESULT_FG=0xfff5f3ef,RESULT_SOFT=0xffb4b6bd;
+ private TextView resultText(LinearLayout column,String text,int sp,int color){
+  TextView view=new TextView(host);view.setText(text);view.setTextSize(sp);view.setTextColor(color);view.setPadding(0,dp(6),0,dp(8));column.addView(view);return view;
+ }
+ private Button resultButton(LinearLayout column,String label,boolean primary,Runnable action){
+  Button b=new Button(host);b.setText(label);b.setAllCaps(false);b.setTextColor(primary?RESULT_BG:RESULT_FG);b.setTextSize(14);
+  b.setMinimumHeight(dp(48));b.setPadding(dp(12),dp(10),dp(12),dp(10));android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(primary?RESULT_GOLD:0xff24262b);bg.setCornerRadius(dp(12));b.setBackgroundTintList(null);b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x44ffffff),bg,null));
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);column.addView(b,lp);b.setOnClickListener(v->action.run());return b;
+ }
+ private static URL resultUrl(String url)throws Exception{
+  URL remote=new URL(url);if(!"https".equals(remote.getProtocol())||!remote.getHost().endsWith(".fal.media")||remote.getUserInfo()!=null||(remote.getPort()!=-1&&remote.getPort()!=443))throw new IOException("Invalid or missing video result link");return remote;
+ }
+ private android.content.SharedPreferences savedVideos(){return host.getSharedPreferences("prolens_saved_video_results",android.content.Context.MODE_PRIVATE);}
+ private Uri savedVideo(String id){
+  if(id.isEmpty())return null;String value=savedVideos().getString(id,"");if(value.isEmpty())return null;
+  Uri uri=Uri.parse(value);try(android.content.res.AssetFileDescriptor afd=host.getContentResolver().openAssetFileDescriptor(uri,"r")){if(afd!=null)return uri;}catch(Exception ignored){}
+  savedVideos().edit().remove(id).apply();return null;
+ }
+ private void shareVideo(Uri saved){
+  if(!alive())return;Intent i=new Intent(Intent.ACTION_SEND);i.setType("video/mp4");i.putExtra(Intent.EXTRA_STREAM,saved);i.setClipData(android.content.ClipData.newRawUri("ProLens video",saved));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);host.startActivity(Intent.createChooser(i,"Share ProLens video"));
+ }
+ private void resultPage(JSONObject row,Runnable back){
+  if(!alive())return;
+  final String id=row.optString("id"),url=row.optString("video_url","");
+  android.app.Dialog page=new android.app.Dialog(host,android.R.style.Theme_Material_NoActionBar);
+  LinearLayout column=new LinearLayout(host);column.setOrientation(1);column.setPadding(dp(20),dp(16),dp(20),dp(24));column.setBackgroundColor(RESULT_BG);
+  resultText(column,"AI VIDEO WARDROBE",12,RESULT_GOLD);
+  resultText(column,row.optString("outfit_name","Your video"),24,RESULT_FG);
+  resultText(column,"Completed  •  "+row.optInt("credits")+" credits",13,RESULT_SOFT);
+  android.widget.FrameLayout frame=new android.widget.FrameLayout(host);frame.setBackgroundColor(android.graphics.Color.BLACK);
+  VideoView preview=new VideoView(host);frame.addView(preview,new android.widget.FrameLayout.LayoutParams(-1,-1,android.view.Gravity.CENTER));column.addView(frame,new LinearLayout.LayoutParams(-1,dp(300)));
+  TextView status=resultText(column,savedVideo(id)!=null?"Saved to this device. Play your video or share it.":"Play your result here. Save a copy before the temporary AI link expires.",13,RESULT_SOFT);
+  final boolean[] prepared={false},loading={false};final Button[] play={null};
+  play[0]=resultButton(column,"Play video",true,()->{
+   if(loading[0])return;
+   if(prepared[0]){if(preview.isPlaying()){preview.pause();play[0].setText("Play video");}else{preview.start();play[0].setText("Pause video");}return;}
+   try{Uri local=savedVideo(id);Uri source=local!=null?local:Uri.parse(resultUrl(url).toString());loading[0]=true;status.setText("Loading video…");play[0].setText("Loading…");preview.setVideoURI(source);}
+   catch(Exception e){loading[0]=false;status.setText("Video link unavailable. Your generation history is preserved.");play[0].setText("Retry preview");}
+  });
+  preview.setOnPreparedListener(mp->{if(!page.isShowing())return;loading[0]=false;prepared[0]=true;status.setText("Your completed video");preview.start();play[0].setText("Pause video");});
+  preview.setOnCompletionListener(mp->{play[0].setText("Replay video");preview.seekTo(0);});
+  preview.setOnErrorListener((mp,what,extra)->{loading[0]=false;prepared[0]=false;play[0].setText("Retry preview");status.setText("Preview unavailable. Try Save video, or use a saved copy if the result link has expired.");return true;});
+  resultButton(column,"Save video to gallery",true,()->{Uri saved=savedVideo(id);if(saved!=null){status.setText("Already saved in Movies/ProLensAI.");return;}download(id,url,false,savedUri->{if(page.isShowing())status.setText("Saved in Movies/ProLensAI. You can play it again even when the AI link expires.");});});
+  resultButton(column,"Share video",false,()->{Uri saved=savedVideo(id);if(saved!=null)shareVideo(saved);else download(id,url,true,savedUri->{if(page.isShowing())status.setText("Saved in Movies/ProLensAI.");});});
+  resultButton(column,"Back to creations",false,()->page.dismiss());
+  ScrollView scroll=new ScrollView(host);scroll.setFillViewport(true);scroll.addView(column,new ScrollView.LayoutParams(-1,-2));
+  page.setOnDismissListener(d->{preview.stopPlayback();if(back!=null)back.run();else history();});StudioSafeArea.show(page,scroll,RESULT_BG);
+ }
+ private interface Saved {void accept(Uri uri);}
+ private void download(String id,String url,boolean share,Saved completed){
   if(busy||!alive())return;busy=true;ProgressDialog p=ProgressDialog.show(host,"Saving video","Downloading edited video…",true,false);
-  worker.execute(()->{Uri uri=null;HttpURLConnection c=null;try{URL remote=new URL(url);if(!"https".equals(remote.getProtocol())||!remote.getHost().endsWith(".fal.media")||remote.getUserInfo()!=null)throw new IOException("Invalid result link");c=(HttpURLConnection)remote.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);if(c.getResponseCode()!=200)throw new IOException("Result unavailable or expired");ContentValues cv=new ContentValues();cv.put(MediaStore.Video.Media.DISPLAY_NAME,"ProLens_AI_Wardrobe_"+System.currentTimeMillis()+".mp4");cv.put(MediaStore.Video.Media.MIME_TYPE,"video/mp4");cv.put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/ProLensAI");cv.put(MediaStore.Video.Media.IS_PENDING,1);uri=host.getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,cv);if(uri==null)throw new IOException("Unable to create gallery file");try(InputStream in=c.getInputStream();OutputStream out=host.getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Unable to write gallery file");byte[] b=new byte[65536];int n;long total=0;while((n=in.read(b))!=-1){total+=n;if(total>300L*1024*1024)throw new IOException("Video exceeds size limit");out.write(b,0,n);}if(total<100)throw new IOException("Empty result");}ContentValues done=new ContentValues();done.put(MediaStore.Video.Media.IS_PENDING,0);host.getContentResolver().update(uri,done,null,null);final Uri saved=uri;main.post(()->{busy=false;p.dismiss();if(!alive())return;Intent i=new Intent(Intent.ACTION_SEND);i.setType("video/mp4");i.putExtra(Intent.EXTRA_STREAM,saved);i.setClipData(android.content.ClipData.newRawUri("ProLens video",saved));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);host.startActivity(Intent.createChooser(i,"Share ProLens video"));});}catch(Exception ex){if(uri!=null)host.getContentResolver().delete(uri,null,null);main.post(()->{busy=false;p.dismiss();message("Save failed",error(ex));});}finally{if(c!=null)c.disconnect();}});
+  worker.execute(()->{Uri uri=null;HttpURLConnection c=null;try{URL remote=resultUrl(url);c=(HttpURLConnection)remote.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(15000);c.setReadTimeout(30000);if(c.getResponseCode()!=200)throw new IOException("Result unavailable or expired");ContentValues cv=new ContentValues();cv.put(MediaStore.Video.Media.DISPLAY_NAME,"ProLens_AI_Wardrobe_"+System.currentTimeMillis()+".mp4");cv.put(MediaStore.Video.Media.MIME_TYPE,"video/mp4");cv.put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/ProLensAI");cv.put(MediaStore.Video.Media.IS_PENDING,1);uri=host.getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,cv);if(uri==null)throw new IOException("Unable to create gallery file");try(InputStream in=c.getInputStream();OutputStream out=host.getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Unable to write gallery file");byte[] b=new byte[65536];int n;long total=0;while((n=in.read(b))!=-1){total+=n;if(total>300L*1024*1024)throw new IOException("Video exceeds size limit");out.write(b,0,n);}if(total<100)throw new IOException("Empty result");}ContentValues done=new ContentValues();done.put(MediaStore.Video.Media.IS_PENDING,0);host.getContentResolver().update(uri,done,null,null);final Uri saved=uri;if(!id.isEmpty())savedVideos().edit().putString(id,saved.toString()).apply();main.post(()->{busy=false;p.dismiss();if(!alive())return;if(completed!=null)completed.accept(saved);if(share)shareVideo(saved);});}catch(Exception ex){if(uri!=null)host.getContentResolver().delete(uri,null,null);main.post(()->{busy=false;p.dismiss();message("Save failed",error(ex));});}finally{if(c!=null)c.disconnect();}});
  }
 }

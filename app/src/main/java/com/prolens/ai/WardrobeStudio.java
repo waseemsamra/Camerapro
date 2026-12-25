@@ -108,7 +108,7 @@ final class WardrobeStudio {
   l.addView(smallLabel(label,11,SOFT));EditText e=new EditText(host);e.setTextSize(13);e.setTextColor(FG);e.setHintTextColor(0xff8e9099);e.setHint(hint);e.setSingleLine(true);e.setInputType(type);e.setPadding(dp(12),0,dp(12),0);e.setBackground(shape(CARD,0xff383a42,10));l.addView(e,new LinearLayout.LayoutParams(-1,dp(48)));return e;
  }
  private Button accountButton(LinearLayout l,String label,boolean primary,Runnable click){
-  Button b=new Button(host);b.setAllCaps(false);b.setText(label);b.setTextSize(13);b.setTextColor(primary?BG:FG);b.setMinHeight(0);b.setMinimumHeight(0);b.setPadding(dp(12),0,dp(12),0);b.setBackgroundTintList(null);b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x35ffffff),shape(primary?GOLD:CARD,primary?0:0xff383a42,12),null));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(48));p.topMargin=dp(8);l.addView(b,p);b.setOnClickListener(v->click.run());return b;
+  Button b=new Button(host);b.setAllCaps(false);b.setText(label);b.setTextSize(13);b.setTextColor(primary?BG:FG);b.setMinHeight(0);b.setMinimumHeight(0);b.setPadding(dp(12),dp(10),dp(12),dp(10));b.setMinimumHeight(dp(48));b.setBackgroundTintList(null);b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x35ffffff),shape(primary?GOLD:CARD,primary?0:0xff383a42,12),null));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(8);l.addView(b,p);b.setOnClickListener(v->click.run());return b;
  }
  private android.app.Dialog accountDialog(LinearLayout content){
   android.app.Dialog d=new android.app.Dialog(host);d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);ScrollView scroll=new ScrollView(host);scroll.setFillViewport(false);scroll.addView(content);d.setContentView(scroll);d.show();android.view.Window w=d.getWindow();if(w!=null){w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));w.setLayout(Math.min(host.getResources().getDisplayMetrics().widthPixels-dp(24),dp(420)),-2);w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.setDimAmount(.7f);}return d;
@@ -134,7 +134,7 @@ final class WardrobeStudio {
   tile.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x35ffffff),shape(CARD,0xff383a42,14),null));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);row.addView(tile,lp);tile.addView(smallLabel(title,15,GOLD));tile.addView(smallLabel(sub,12,SOFT));tile.setFocusable(true);tile.setContentDescription(title+", "+sub);tile.setOnClickListener(v->click.run());
  }
- private void creditCard(LinearLayout l,JSONObject j){LinearLayout card=premiumCard(l);card.setBackground(shape(0xff28231b,0xff695638,18));card.addView(smallLabel("AVAILABLE AI CREDITS",11,GOLD));TextView balance=smallLabel(j.has("credits")&&!j.isNull("credits")?String.format(java.util.Locale.US,"%,d",j.optLong("credits")):"Unavailable",32,GOLD);balance.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);card.addView(balance);card.addView(smallLabel("Membership: "+(j.isNull("paid_until")?"Not active":j.optString("paid_until")),12,FG));}
+ private void creditCard(LinearLayout l,JSONObject j){LinearLayout card=premiumCard(l);card.setBackground(shape(0xff28231b,0xff695638,18));card.addView(smallLabel("AVAILABLE AI CREDITS",11,GOLD));TextView balance=smallLabel(j.has("credits")&&!j.isNull("credits")?String.format(java.util.Locale.US,"%,d",j.optLong("credits")):"Unavailable",32,GOLD);balance.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);card.addView(balance);String membership=j.optString("paid_until","");card.addView(smallLabel("Membership: "+(j.isNull("paid_until")||membership.isEmpty()?"Not active":membership.startsWith("9999-")?"Lifetime":creationDate(membership)),12,FG));}
  void openAccount(){if(!alive()||running)return;accountEntry=true;async("Opening account…",()->{load();return !refresh.isEmpty();},v->{if((Boolean)v)accountHome();else login();});}
  private boolean startupShown=false;
  void promptSignInOnLaunch(Runnable ready){if(!alive()||startupShown)return;startupShown=true;welcomeAnimation(()->{if(alive())ready.run();});}
@@ -169,13 +169,31 @@ final class WardrobeStudio {
   section(l,"YOUR STUDIO");final android.app.Dialog[] holder=new android.app.Dialog[1];
   featurePair(l,"Pro Camera","Capture your next creation",()->holder[0].dismiss(),"My wardrobe","Private & premium outfits",()->{holder[0].dismiss();accountEntry=false;showMenu();});
   featurePair(l,"Wallet & history","Credits and recent activity",()->{holder[0].dismiss();summary();},"Plans & pricing","Compare Pro memberships",()->{holder[0].dismiss();plansPage(true,this::accountHome);});
-  section(l,"RECENT CREATIONS");JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("Your creations will appear here",14,FG));empty.addView(smallLabel("Explore the wardrobe to create your first outfit.",12,SOFT));}else for(int i=0;i<Math.min(3,history.length());i++){JSONObject g=history.optJSONObject(i);if(g!=null){LinearLayout card=premiumCard(l);card.addView(smallLabel(g.optString("outfit_name","Outfit"),15,FG));card.addView(smallLabel(g.optString("status")+"  •  "+g.optString("created_at"),11,SOFT));}}
+  section(l,"RECENT CREATIONS");JSONArray history=j.optJSONArray("history");if(history==null||history.length()==0){LinearLayout empty=premiumCard(l);empty.addView(smallLabel("Your creations will appear here",14,FG));empty.addView(smallLabel("Explore the wardrobe to create your first outfit.",12,SOFT));}else for(int i=0;i<Math.min(3,history.length());i++){JSONObject g=history.optJSONObject(i);if(g!=null){LinearLayout card=premiumCard(l);card.addView(smallLabel(g.optString("outfit_name","Outfit"),15,FG));card.addView(smallLabel(g.optString("status")+"  •  "+creationDate(g.optString("created_at")),11,SOFT));card.addView(smallLabel("Open creation  ›",12,GOLD));card.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x35ffffff),shape(CARD,0xff383a42,16),null));card.setFocusable(true);card.setContentDescription(g.optString("outfit_name","Outfit")+", "+g.optString("status")+", open creation");card.setOnClickListener(v->{if(running)return;holder[0].dismiss();openCreation(g);});}}
+  accountButton(l,"My video creations",false,()->{holder[0].dismiss();videoWardrobe().history(this::accountHome);});
+  accountButton(l,"Refresh creations",false,()->{holder[0].dismiss();accountHome();});
   accountButton(l,"AI Video Wardrobe",true,()->{holder[0].dismiss();videoWardrobe().choose(null,null);});
   accountButton(l,"Premium filters • test store",true,()->{holder[0].dismiss();filterStore();});
   section(l,"ACCOUNT");accountButton(l,"Connected social accounts",true,()->{holder[0].dismiss();socialAccounts();});
   accountButton(l,"Sign out",false,()->{holder[0].dismiss();async("Signing out…",()->{try{api("/v1/account/logout",new JSONObject());}catch(Exception ignored){}finally{forget();}return true;},v->login());});
   accountButton(l,"Back to camera",true,()->holder[0].dismiss());holder[0]=premiumPage(l);
  });}
+ private String creationDate(String timestamp){
+  try{return java.time.OffsetDateTime.parse(timestamp).atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy, h:mm a",java.util.Locale.getDefault()));}catch(Exception ignored){return timestamp;}
+ }
+ private void openCreation(JSONObject generation){
+  String id=generation.optString("id");
+  if(id.isEmpty()){note("Creation unavailable","The generation has no saved ID.",this::accountHome);return;}
+  async("Opening creation…",()->{
+   try{return api("/v1/video/status?id="+Uri.encode(id),null);}
+   catch(ApiError e){if(e.status==404)return null;throw e;}
+  },result->{
+   if(result instanceof JSONObject){videoWardrobe().openJob((JSONObject)result,this::accountHome);return;}
+   note(generation.optString("outfit_name","Creation"),"Status: "+generation.optString("status")+
+       "\nCreated: "+creationDate(generation.optString("created_at"))+"\nCredits: "+generation.optInt("credits")+
+       "\nPhoto results are saved in your gallery when generated; this older history entry does not contain a cloud preview.",this::accountHome);
+  });
+ }
  private void showMenu(){
   if(!alive()||running)return;if(access.isEmpty()&&refresh.isEmpty()){login();return;}
   LinearLayout l=pageColumn();heading(l,"Fashion studio","Your private and premium clothing collections.");space(l,16);final android.app.Dialog[] d=new android.app.Dialog[1];
