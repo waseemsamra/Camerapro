@@ -1,4 +1,5 @@
-import base64, io, json, os, sys, types, unittest, urllib.error, uuid
+import base64, io, json, os, shutil, subprocess, sys, tempfile, types, unittest, urllib.error, uuid
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 import video_api as v
 
@@ -82,4 +83,74 @@ class VideoTests(unittest.TestCase):
         completed=dict(row,status='completed',result_url='https://v3b.fal.media/result.mp4')
         with patch.object(v,'provider_request',side_effect=[{'status':'COMPLETED'},{'video':{'url':completed['result_url']}}]) as provider,patch.object(v,'get_job',return_value=completed),patch.object(v,'patch_job'),patch.object(v,'finish') as finish:
             self.assertEqual(v.refresh(UID,row)['video_url'],completed['result_url']);finish.assert_called_once_with(UID,JOB,True,completed['result_url']);self.assertEqual(provider.call_args_list[0].args[0],v.QUEUE+'/requests/'+JOB+'/status')
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required for real-media QA")
+class RealMediaTests(unittest.TestCase):
+    """Generated media only; never sends customer footage or calls a paid provider."""
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory(prefix="prolens-media-test-")
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.valid = cls.make_clip("valid", "720x1280", 30, 3.2)
+        cls.short = cls.make_clip("short", "720x1280", 30, 2.0)
+        cls.small = cls.make_clip("small", "640x360", 30, 3.2)
+        cls.slow = cls.make_clip("slow", "720x1280", 15, 3.2)
+
+    @classmethod
+    def make_clip(cls, name, size, fps, seconds):
+        path = Path(cls.temp.name) / (name + ".mp4")
+        subprocess.run([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-f", "lavfi", "-i", f"color=c=blue:s={size}:r={fps}",
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+            "-t", str(seconds), "-c:v", "libx264", "-preset", "ultrafast",
+            "-threads", "2", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            "-movflags", "+faststart", str(path)
+        ], check=True, timeout=30, capture_output=True)
+        return path
+
+    def test_real_portrait_h264_aac_probe(self):
+        self.assertEqual(v.probe(str(self.valid)), 3200)
+
+    def test_real_invalid_clips_rejected(self):
+        for path in (self.short, self.small, self.slow):
+            with self.subTest(path=path.name), self.assertRaises(v.Problem) as err:
+                v.probe(str(path))
+            self.assertEqual(err.exception.status, 400)
+
+    def test_real_full_clip_enters_provider_once_without_trimming(self):
+        content = self.valid.read_bytes()
+        row = {"id": JOB, "status": "queued", "credits": 40,
+               "duration_ms": 3200, "resolution": "720p"}
+        def upload(path):
+            self.assertEqual(Path(path).read_bytes(), content)
+            return "https://v3b.fal.media/test.mp4"
+        fake = types.SimpleNamespace(upload_file=MagicMock(side_effect=upload))
+        with patch.dict(sys.modules, {"fal_client": fake}), \
+             patch.object(v, "get_job", side_effect=[None, row]), \
+             patch.object(v.wardrobe, "call", return_value="reserved") as db, \
+             patch.object(v, "provider_request", return_value={"request_id": JOB}) as provider, \
+             patch.object(v, "patch_job"):
+            result = v.start(Handler(dict(BASE, duration_ms=3200, credits=40), content),
+                             "token", UID, RATES)
+            self.assertEqual(result["status"], "queued")
+            self.assertEqual(db.call_args.kwargs["data"]["p_cost"], 40)
+            provider.assert_called_once()
+            self.assertTrue(provider.call_args.args[1]["keep_audio"])
+            self.assertNotIn("duration", provider.call_args.args[1])
+            fake.upload_file.assert_called_once()
+
+    def test_real_clip_quoted_too_short_is_not_charged(self):
+        content = self.valid.read_bytes()
+        with patch.object(v, "get_job", return_value=None), \
+             patch.object(v.wardrobe, "call") as db, \
+             patch.object(v, "provider_request") as provider:
+            with self.assertRaises(v.Problem) as err:
+                v.start(Handler(dict(BASE, duration_ms=3000, credits=30), content),
+                        "token", UID, RATES)
+            self.assertEqual(err.exception.status, 409)
+            db.assert_not_called()
+            provider.assert_not_called()
+
 if __name__=='__main__':unittest.main()
+
