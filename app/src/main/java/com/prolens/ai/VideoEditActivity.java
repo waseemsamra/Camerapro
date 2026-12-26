@@ -82,7 +82,7 @@ public final class VideoEditActivity extends ComponentActivity {
  private String caption="";
  private SmartTemplates.Theme theme;private String themeTitle="",themeSubtitle="";
  private boolean hasAudio,dragging,exporting,copying,destroyed;
- private boolean previewPaused,foreground,rawFallback,previewFailed;
+ private boolean previewPaused,foreground,rawFallback,previewFailed,chooseOnResume,pickerLaunched;
  private final Runnable liveRefresh=()->applyPreview();
  private Bitmap[] frames;private ExoPlayer player;private PlayerView playerView;
  private LinearLayout root,panel,tabs,filmstrip;private TextView status,time;private SeekBar timeline;private Button play,save,share,retry;
@@ -91,7 +91,7 @@ public final class VideoEditActivity extends ComponentActivity {
  private int totalExports,exportIndex;private boolean shareAfterExport;
  private final Runnable tick=new Runnable(){@Override public void run(){if(destroyed||player==null)return;if(!dragging){long absolute=startMs+Math.max(0,player.getCurrentPosition());timeline.setProgress((int)Math.min(endMs,absolute));time.setText(clock(absolute)+"  /  "+clock(endMs)+"    •    "+clock(endMs-startMs)+" selected");}play.setText(player.getPlayWhenReady()?"Pause":"Play");main.postDelayed(this,200);}};
  @Override public void onCreate(Bundle state){
-  super.onCreate(state);SmartTemplates.Theme initial=SmartTemplates.find(getIntent().getStringExtra("smart_template"));if(initial!=null)selectTheme(initial,false);showLoading("Choose a video to edit");source=getIntent().getData();if(source==null)pick();else load(source);
+  super.onCreate(state);SmartTemplates.Theme initial=SmartTemplates.find(getIntent().getStringExtra("smart_template"));if(initial!=null)selectTheme(initial,false);showLoading("Choose a video to edit");source=getIntent().getData();if(source==null)chooseOnResume=true;else load(source);
  }
  private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private GradientDrawable shape(int fill,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(12));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
@@ -102,8 +102,13 @@ public final class VideoEditActivity extends ComponentActivity {
  private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
  private void weighted(LinearLayout r,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(3),0,dp(3),0);r.addView(v,p);}
  private void showLoading(String message){LinearLayout l=column();l.setGravity(Gravity.CENTER);l.setPadding(dp(24),dp(24),dp(24),dp(24));l.addView(label("PROLENS EDIT",22,GOLD));l.addView(label(message,15,FG));addButton(l,"Back",false,this::finish);StudioSafeArea.show(this,l,BG);}
- private void pick(){try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("video/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,PICK);}catch(Exception e){showLoading("Video picker unavailable");}}
- @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==PICK){if(result==RESULT_OK&&data!=null&&data.getData()!=null){source=data.getData();load(source);}else finish();}}
+ private void pick(){
+  if(pickerLaunched||destroyed||isFinishing()||!foreground)return;pickerLaunched=true;chooseOnResume=false;
+  try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("video/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,PICK);}
+  catch(Exception e){try{Intent fallback=new Intent(Intent.ACTION_GET_CONTENT);fallback.setType("video/*");fallback.addCategory(Intent.CATEGORY_OPENABLE);fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(fallback,PICK);}
+   catch(Exception second){pickerLaunched=false;showLoading("Video picker unavailable. Return and try again.");}}
+ }
+ @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==PICK){pickerLaunched=false;chooseOnResume=false;if(result==RESULT_OK&&data!=null&&data.getData()!=null){source=data.getData();load(source);}else finish();}}
  private void load(Uri uri){
   showLoading("Reading video…");
   worker.execute(()->{Bitmap[] loaded=new Bitmap[8];try(MediaMetadataRetriever r=new MediaMetadataRetriever()){
@@ -296,7 +301,7 @@ public final class VideoEditActivity extends ComponentActivity {
  private void previewSaved(Uri uri){
   if(player!=null)player.pause();android.app.Dialog d=new android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar);LinearLayout l=column();l.setPadding(dp(12),dp(12),dp(12),dp(12));l.addView(label("Edited video",20,GOLD));VideoView view=new VideoView(this);view.setBackgroundColor(Color.BLACK);l.addView(view,new LinearLayout.LayoutParams(-1,0,1));MediaController controls=new MediaController(this);controls.setAnchorView(view);view.setMediaController(controls);view.setVideoURI(uri);addButton(l,"Back to editor",true,d::dismiss);d.setOnDismissListener(x->view.stopPlayback());StudioSafeArea.show(d,l,BG);view.start();
  }
- @Override protected void onResume(){super.onResume();foreground=true;if(player!=null&&!previewPaused&&!exporting&&!previewFailed)player.play();}
+ @Override protected void onResume(){super.onResume();foreground=true;if(chooseOnResume&&!pickerLaunched&&source==null){main.post(()->{if(!destroyed&&foreground&&chooseOnResume)pick();});}if(player!=null&&!previewPaused&&!exporting&&!previewFailed)player.play();}
  @Override protected void onPause(){foreground=false;if(player!=null)player.pause();super.onPause();}
  @Override protected void onStop(){if(player!=null)player.pause();super.onStop();}
  @Override protected void onDestroy(){destroyed=true;main.removeCallbacks(tick);main.removeCallbacks(exportTick);main.removeCallbacks(liveRefresh);if(transformer!=null)transformer.cancel();if(!copying&&tempFile!=null)tempFile.delete();if(progress!=null&&progress.isShowing())progress.dismiss();if(playerView!=null)playerView.setPlayer(null);if(player!=null)player.release();worker.shutdown();recycle(frames);super.onDestroy();}
