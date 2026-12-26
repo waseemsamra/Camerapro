@@ -82,7 +82,7 @@ public final class VideoEditActivity extends ComponentActivity {
  private String caption="";
  private SmartTemplates.Theme theme;private String themeTitle="",themeSubtitle="";
  private boolean hasAudio,dragging,exporting,copying,destroyed;
- private boolean previewPaused,foreground,rawFallback,previewFailed,chooseOnResume,pickerLaunched;
+ private boolean previewPaused,foreground,rawFallback,previewFailed,chooseOnResume,pickerLaunched,restoreAfterSavedPlayback;
  private final Runnable liveRefresh=()->applyPreview();
  private Bitmap[] frames;private ExoPlayer player;private PlayerView playerView;
  private LinearLayout root,panel,tabs,filmstrip;private TextView status,time;private SeekBar timeline;private Button play,save,share,retry;
@@ -271,7 +271,7 @@ public final class VideoEditActivity extends ComponentActivity {
   return new EditedMediaItem.Builder(media(start,end)).setRemoveAudio(mute).setEffects(new Effects(audio,video)).build();
  }
  private void beginExport(boolean shareIt,boolean split,int at){
-  if(exporting||player==null)return;main.removeCallbacks(liveRefresh);previewPaused=true;player.pause();player.stop();player.clearMediaItems();exporting=true;copying=false;outputs.clear();ranges.clear();if(split){ranges.add(new int[]{startMs,at});ranges.add(new int[]{at,endMs});}else ranges.add(new int[]{startMs,endMs});
+  if(exporting||player==null)return;main.removeCallbacks(liveRefresh);previewPaused=true;exporting=true;main.removeCallbacks(tick);playerView.setPlayer(null);player.release();player=null;copying=false;outputs.clear();ranges.clear();if(split){ranges.add(new int[]{startMs,at});ranges.add(new int[]{at,endMs});}else ranges.add(new int[]{startMs,endMs});
   totalExports=ranges.size();exportIndex=0;shareAfterExport=shareIt;save.setEnabled(false);share.setEnabled(false);progress=new ProgressDialog(this);progress.setTitle("Exporting video");progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);progress.setMax(100);progress.setMessage("Rendering on your device · Original preserved");progress.setCancelable(false);progress.setButton(ProgressDialog.BUTTON_NEGATIVE,"Cancel",(d,k)->{});progress.setOnShowListener(d->progress.getButton(ProgressDialog.BUTTON_NEGATIVE).setOnClickListener(v->{if(!copying)cancelExport();}));progress.show();exportNext();
  }
  private final Runnable exportTick=new Runnable(){@Override public void run(){if(!exporting||transformer==null||destroyed)return;ProgressHolder holder=new ProgressHolder();if(transformer.getProgress(holder)==Transformer.PROGRESS_STATE_AVAILABLE&&progress!=null)progress.setProgress((exportIndex-1)*100/totalExports+holder.progress/totalExports);main.postDelayed(this,400);}};
@@ -285,23 +285,55 @@ public final class VideoEditActivity extends ComponentActivity {
    }).build();progress.setMessage("Rendering "+exportIndex+" of "+totalExports);transformer.start(edit(range[0],range[1]),tempFile.getAbsolutePath());main.post(exportTick);
   }catch(Exception e){if(tempFile!=null)tempFile.delete();failExport("Unable to prepare export: "+(e.getMessage()==null?"unsupported media":e.getMessage()));}
  }
+ private void validateEncodedVideo(File file)throws Exception{
+  android.media.MediaExtractor extractor=new android.media.MediaExtractor();boolean videoTrack=false;
+  try{extractor.setDataSource(file.getAbsolutePath());for(int track=0;track<extractor.getTrackCount();track++){
+   android.media.MediaFormat format=extractor.getTrackFormat(track);String mime=format.getString(android.media.MediaFormat.KEY_MIME);if(mime==null||!mime.startsWith("video/"))continue;
+   if(!format.containsKey(android.media.MediaFormat.KEY_WIDTH)||!format.containsKey(android.media.MediaFormat.KEY_HEIGHT)||format.getInteger(android.media.MediaFormat.KEY_WIDTH)<=0||format.getInteger(android.media.MediaFormat.KEY_HEIGHT)<=0)continue;
+   extractor.selectTrack(track);videoTrack=extractor.getSampleTime()>=0;extractor.unselectTrack(track);if(videoTrack)break;
+  }}finally{extractor.release();}if(!videoTrack)throw new IOException("Export has no readable video track.");
+ }
+ private void validateSavedVideo(Uri uri)throws Exception{
+  try(MediaMetadataRetriever retriever=new MediaMetadataRetriever()){retriever.setDataSource(this,uri);String value=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);String width=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH),height=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+   if(value==null||Long.parseLong(value)<=0||width==null||height==null||Integer.parseInt(width)<=0||Integer.parseInt(height)<=0)throw new IOException("Saved MP4 is missing valid video metadata.");
+  }
+ }
  private void copyOutput(File file){
-  copying=true;progress.setMessage("Saving to gallery…");progress.getButton(ProgressDialog.BUTTON_NEGATIVE).setEnabled(false);worker.execute(()->{Uri uri=null;try{
-   if(file==null||file.length()<100||file.length()>1024L*1024*1024)throw new IOException("Empty or oversized export");
+  copying=true;progress.setMessage("Validating and saving MP4…");progress.getButton(ProgressDialog.BUTTON_NEGATIVE).setEnabled(false);worker.execute(()->{Uri uri=null;try{
+   if(file==null||file.length()<100||file.length()>1024L*1024*1024)throw new IOException("Empty or oversized export");validateEncodedVideo(file);
    ContentValues cv=new ContentValues();cv.put(MediaStore.Video.Media.DISPLAY_NAME,"ProLens_Edit_"+System.currentTimeMillis()+".mp4");cv.put(MediaStore.Video.Media.MIME_TYPE,"video/mp4");cv.put(MediaStore.Video.Media.RELATIVE_PATH,"Movies/ProLensAI");cv.put(MediaStore.Video.Media.IS_PENDING,1);uri=getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI,cv);if(uri==null)throw new IOException("Cannot create gallery file");
-   try(InputStream in=new FileInputStream(file);OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Cannot write video");byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
-   ContentValues complete=new ContentValues();complete.put(MediaStore.Video.Media.IS_PENDING,0);getContentResolver().update(uri,complete,null,null);final Uri saved=uri;
+   long bytesWritten=0;try(InputStream in=new FileInputStream(file);OutputStream out=getContentResolver().openOutputStream(uri)){if(out==null)throw new IOException("Cannot write video");byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){out.write(b,0,n);bytesWritten+=n;}out.flush();}
+   if(bytesWritten!=file.length())throw new IOException("Incomplete MP4 copy.");validateSavedVideo(uri);
+   ContentValues complete=new ContentValues();complete.put(MediaStore.Video.Media.IS_PENDING,0);if(getContentResolver().update(uri,complete,null,null)!=1)throw new IOException("Unable to publish exported MP4.");final Uri saved=uri;
    main.post(()->{if(destroyed)return;copying=false;outputs.add(saved);tempFile=null;progress.getButton(ProgressDialog.BUTTON_NEGATIVE).setEnabled(true);exportNext();});
-  }catch(Exception e){if(uri!=null)getContentResolver().delete(uri,null,null);main.post(()->{if(!destroyed){copying=false;failExport("Could not save the edited copy.");}});}finally{if(file!=null)file.delete();}});
+  }catch(Exception e){if(uri!=null)try{getContentResolver().delete(uri,null,null);}catch(Exception ignored){}android.util.Log.w("ProLensExport","MP4 verification/save failed",e);final String error=e.getMessage()==null?"Could not verify the edited MP4.":e.getMessage();main.post(()->{if(!destroyed){copying=false;failExport("Could not save a valid video: "+error);}});}finally{if(file!=null)file.delete();}});
  }
- private void finishExport(){exporting=false;copying=false;if(progress!=null)progress.dismiss();save.setEnabled(true);share.setEnabled(true);rebuildPreview(startMs);status.setText(outputs.size()+" edited video"+(outputs.size()==1?"":"s")+" saved in Movies/ProLensAI");if(shareAfterExport){shareOutputs();return;}new AlertDialog.Builder(this).setTitle("Export complete").setMessage(outputs.size()+" edited video"+(outputs.size()==1?"":"s")+" saved to your gallery. Your original is unchanged.").setPositiveButton("Play", (d,k)->previewSaved(outputs.get(0))).setNeutralButton("Share",(d,k)->shareOutputs()).setNegativeButton("Done",null).show();}
- private void failExport(String message){if(destroyed)return;exporting=false;copying=false;if(progress!=null)progress.dismiss();if(save!=null)save.setEnabled(true);if(share!=null)share.setEnabled(true);rebuildPreview(startMs);status.setText(message);new AlertDialog.Builder(this).setTitle("Export incomplete").setMessage(message+(outputs.isEmpty()?"":"\n"+outputs.size()+" completed segment(s) already saved.")).setPositiveButton("OK",null).show();}
- private void cancelExport(){if(transformer!=null){transformer.cancel();transformer=null;}main.removeCallbacks(exportTick);if(tempFile!=null)tempFile.delete();ranges.clear();exporting=false;copying=false;if(progress!=null)progress.dismiss();save.setEnabled(true);share.setEnabled(true);rebuildPreview(startMs);status.setText("Export cancelled. Original preserved.");}
+ private void finishExport(){
+  exporting=false;copying=false;if(progress!=null)progress.dismiss();save.setEnabled(true);share.setEnabled(true);
+  status.setText(outputs.size()+" verified MP4"+(outputs.size()==1?"":"s")+" saved in Movies/ProLensAI");
+  if(shareAfterExport){restoreEditorPreview();shareOutputs();return;}
+  new AlertDialog.Builder(this).setTitle("Export complete").setMessage(outputs.size()+" edited video"+(outputs.size()==1?"":"s")+" saved and checked. Your original is unchanged.")
+   .setPositiveButton("Play edited video",(d,k)->previewSaved(outputs.get(0)))
+   .setNeutralButton("Share",(d,k)->{restoreEditorPreview();shareOutputs();})
+   .setNegativeButton("Done",(d,k)->restoreEditorPreview()).setOnCancelListener(d->restoreEditorPreview()).show();
+ }
+ private void failExport(String message){if(destroyed)return;exporting=false;copying=false;if(progress!=null)progress.dismiss();if(save!=null)save.setEnabled(true);if(share!=null)share.setEnabled(true);restoreEditorPreview();status.setText(message);new AlertDialog.Builder(this).setTitle("Export incomplete").setMessage(message+(outputs.isEmpty()?"":"\n"+outputs.size()+" completed segment(s) already saved.")).setPositiveButton("OK",null).show();}
+ private void cancelExport(){if(transformer!=null){transformer.cancel();transformer=null;}main.removeCallbacks(exportTick);if(tempFile!=null)tempFile.delete();ranges.clear();exporting=false;copying=false;if(progress!=null)progress.dismiss();save.setEnabled(true);share.setEnabled(true);restoreEditorPreview();status.setText("Export cancelled. Original preserved.");}
  private void shareOutputs(){if(outputs.isEmpty())return;Intent i=new Intent(outputs.size()==1?Intent.ACTION_SEND:Intent.ACTION_SEND_MULTIPLE);i.setType("video/mp4");if(outputs.size()==1)i.putExtra(Intent.EXTRA_STREAM,outputs.get(0));else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM,new ArrayList<>(outputs));android.content.ClipData clip=android.content.ClipData.newRawUri("ProLens edit",outputs.get(0));for(int n=1;n<outputs.size();n++)clip.addItem(new android.content.ClipData.Item(outputs.get(n)));i.setClipData(clip);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(Intent.createChooser(i,"Share edited video"));}
- private void previewSaved(Uri uri){
-  if(player!=null)player.pause();android.app.Dialog d=new android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar);LinearLayout l=column();l.setPadding(dp(12),dp(12),dp(12),dp(12));l.addView(label("Edited video",20,GOLD));VideoView view=new VideoView(this);view.setBackgroundColor(Color.BLACK);l.addView(view,new LinearLayout.LayoutParams(-1,0,1));MediaController controls=new MediaController(this);controls.setAnchorView(view);view.setMediaController(controls);view.setVideoURI(uri);addButton(l,"Back to editor",true,d::dismiss);d.setOnDismissListener(x->view.stopPlayback());StudioSafeArea.show(d,l,BG);view.start();
+ private void restoreEditorPreview(){
+  if(destroyed||isFinishing()||playerView==null)return;
+  restoreAfterSavedPlayback=false;if(player==null)createPreviewPlayer();previewPaused=true;rebuildPreview(startMs);main.removeCallbacks(tick);main.post(tick);
  }
- @Override protected void onResume(){super.onResume();foreground=true;if(chooseOnResume&&!pickerLaunched&&source==null){main.post(()->{if(!destroyed&&foreground&&chooseOnResume)pick();});}if(player!=null&&!previewPaused&&!exporting&&!previewFailed)player.play();}
+ private void previewSaved(Uri uri){
+  if(destroyed||isFinishing()||uri==null)return;
+  previewPaused=true;main.removeCallbacks(tick);main.removeCallbacks(liveRefresh);
+  // Fully release the source decoder before playing the exported file.
+  if(player!=null){playerView.setPlayer(null);player.release();player=null;}
+  restoreAfterSavedPlayback=true;
+  try{Intent i=new Intent(this,EditedVideoPlayerActivity.class);i.setData(uri);i.setClipData(android.content.ClipData.newRawUri("Edited video",uri));i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivity(i);}
+  catch(Exception e){restoreEditorPreview();status.setText("Could not open the exported video player.");android.util.Log.w("ProLensExport","Open playback failed",e);}
+ }
+ @Override protected void onResume(){super.onResume();foreground=true;if(restoreAfterSavedPlayback&&player==null&&playerView!=null)restoreEditorPreview();if(chooseOnResume&&!pickerLaunched&&source==null){main.post(()->{if(!destroyed&&foreground&&chooseOnResume)pick();});}if(player!=null&&!previewPaused&&!exporting&&!previewFailed)player.play();}
  @Override protected void onPause(){foreground=false;if(player!=null)player.pause();super.onPause();}
  @Override protected void onStop(){if(player!=null)player.pause();super.onStop();}
  @Override protected void onDestroy(){destroyed=true;main.removeCallbacks(tick);main.removeCallbacks(exportTick);main.removeCallbacks(liveRefresh);if(transformer!=null)transformer.cancel();if(!copying&&tempFile!=null)tempFile.delete();if(progress!=null&&progress.isShowing())progress.dismiss();if(playerView!=null)playerView.setPlayer(null);if(player!=null)player.release();worker.shutdown();recycle(frames);super.onDestroy();}
