@@ -21,10 +21,10 @@ import android.widget.TextView;
 /** Shared, safe-area-contained navigation drawer. Studio screens and camera use the same destinations. */
 final class StudioNavigation extends FrameLayout {
  static final String DASHBOARD="dashboard",CAMERA="camera",VIDEO="video",WARDROBE="wardrobe",
-     VIDEO_WARDROBE="video_wardrobe",STYLES="styles",EDIT="edit",CREATIONS="creations",WALLET="wallet",
+     VIDEO_WARDROBE="video_wardrobe",STYLES="styles",EDIT="edit",TEMPLATES="templates",CREATIONS="creations",WALLET="wallet",
      MEMBERSHIP="membership",ACCOUNT="account",FILTERS="filters";
  private static final String[][] ITEMS={
-  {DASHBOARD,"Dashboard"},{CAMERA,"Pro Camera"},{VIDEO,"Video Studio"},{EDIT,"Edit Studio"},{WARDROBE,"AI Wardrobe"},
+  {DASHBOARD,"Dashboard"},{CAMERA,"Pro Camera"},{VIDEO,"Video Studio"},{EDIT,"Edit Studio"},{TEMPLATES,"Smart Templates"},{WARDROBE,"AI Wardrobe"},
   {VIDEO_WARDROBE,"AI Video Wardrobe"},{STYLES,"Premium Styles"},{FILTERS,"Premium Filters"},
   {CREATIONS,"My Creations"},{WALLET,"Wallet & Credits"},{MEMBERSHIP,"Membership"},{ACCOUNT,"My Account"}
  };

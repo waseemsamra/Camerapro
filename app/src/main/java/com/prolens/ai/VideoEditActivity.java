@@ -79,7 +79,9 @@ public final class VideoEditActivity extends ComponentActivity {
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private Uri source;private int duration,startMs,endMs,look=0,ratio=0,rotation=0,position=2,fade=0,shortSide=1080;
  private float intensity=1,brightness=0,contrast=0,saturation=0,speed=1,volume=1;
- private String caption="";private boolean hasAudio,dragging,exporting,copying,destroyed;
+ private String caption="";
+ private SmartTemplates.Theme theme;private String themeTitle="",themeSubtitle="";
+ private boolean hasAudio,dragging,exporting,copying,destroyed;
  private Bitmap[] frames;private ExoPlayer player;private PlayerView playerView;
  private LinearLayout root,panel,tabs,filmstrip;private TextView status,time;private SeekBar timeline;private Button play,save,share;
  private Transformer transformer;private ProgressDialog progress;private File tempFile;
@@ -87,7 +89,7 @@ public final class VideoEditActivity extends ComponentActivity {
  private int totalExports,exportIndex;private boolean shareAfterExport;
  private final Runnable tick=new Runnable(){@Override public void run(){if(destroyed||player==null)return;if(!dragging){long absolute=startMs+Math.max(0,player.getCurrentPosition());timeline.setProgress((int)Math.min(endMs,absolute));time.setText(clock(absolute)+"  /  "+clock(endMs)+"    •    "+clock(endMs-startMs)+" selected");}play.setText(player.isPlaying()?"Pause":"Play");main.postDelayed(this,200);}};
  @Override public void onCreate(Bundle state){
-  super.onCreate(state);showLoading("Choose a video to edit");source=getIntent().getData();if(source==null)pick();else load(source);
+  super.onCreate(state);SmartTemplates.Theme initial=SmartTemplates.find(getIntent().getStringExtra("smart_template"));if(initial!=null)selectTheme(initial,false);showLoading("Choose a video to edit");source=getIntent().getData();if(source==null)pick();else load(source);
  }
  private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private GradientDrawable shape(int fill,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(12));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
@@ -120,11 +122,11 @@ public final class VideoEditActivity extends ComponentActivity {
   HorizontalScrollView film=new HorizontalScrollView(this);film.setHorizontalScrollBarEnabled(false);filmstrip=row();filmstrip.setBackground(shape(PANEL,0xff34363c));for(int i=0;i<frames.length;i++){final int f=i;ImageView thumb=new ImageView(this);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);thumb.setImageBitmap(frames[i]);thumb.setBackgroundColor(PANEL);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(64),dp(48));p.setMargins(dp(1),dp(1),dp(1),dp(1));filmstrip.addView(thumb,p);thumb.setContentDescription("Seek to "+clock((long)duration*i/(frames.length-1)));thumb.setOnClickListener(v->{if(player!=null&&!exporting)seekAbsolute((int)((long)duration*f/(frames.length-1)));});}film.addView(filmstrip);root.addView(film);
   timeline=new SeekBar(this);timeline.setMax(duration);timeline.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD));timeline.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));root.addView(timeline,new LinearLayout.LayoutParams(-1,-2));
   timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){dragging=true;}public void onProgressChanged(SeekBar s,int p,boolean user){if(user){time.setText(clock(p)+" / "+clock(endMs));}}public void onStopTrackingTouch(SeekBar s){dragging=false;seekAbsolute(s.getProgress());}});
-  HorizontalScrollView tabScroll=new HorizontalScrollView(this);tabScroll.setHorizontalScrollBarEnabled(false);tabs=row();String[] names={"Trim","Filters","Canvas","Text","Audio","Effects","Export"};for(String t:names){Button b=button(t,false,()->renderPanel(t));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(0,dp(3),dp(6),dp(3));tabs.addView(b,p);}tabScroll.addView(tabs);root.addView(tabScroll);
+  HorizontalScrollView tabScroll=new HorizontalScrollView(this);tabScroll.setHorizontalScrollBarEnabled(false);tabs=row();String[] names={"Templates","Trim","Filters","Canvas","Text","Audio","Effects","Export"};for(String t:names){Button b=button(t,false,()->renderPanel(t));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(0,dp(3),dp(6),dp(3));tabs.addView(b,p);}tabScroll.addView(tabs);root.addView(tabScroll);
   ScrollView controls=new ScrollView(this);controls.setFillViewport(true);panel=column();panel.setPadding(dp(6),dp(4),dp(6),dp(8));controls.addView(panel,new ScrollView.LayoutParams(-1,-2));root.addView(controls,new LinearLayout.LayoutParams(-1,0,1.05f));
   LinearLayout exportRow=row();save=button("Save video",true,()->beginExport(false,false,0));share=button("Share video",false,()->beginExport(true,false,0));weighted(exportRow,save);weighted(exportRow,share);root.addView(exportRow);StudioSafeArea.show(this,root,BG);
   player=new ExoPlayer.Builder(this).build();playerView.setPlayer(player);player.addListener(new Player.Listener(){@Override public void onPlayerError(PlaybackException e){status.setText("Preview unavailable for this codec or effect. Try Reset or export a copy.");}@Override public void onPlaybackStateChanged(int state){if(state==Player.STATE_READY)status.setText("Local video preview · Original preserved");}});
-  rebuildPreview(0);renderPanel("Trim");main.post(tick);
+  rebuildPreview(0);renderPanel(theme==null?"Trim":"Templates");main.post(tick);
  }
  private void seekAbsolute(int absolute){if(player==null)return;int target=Math.max(startMs,Math.min(endMs-1,absolute));player.seekTo(target-startMs);timeline.setProgress(target);}
  private void rebuildPreview(int absolute){if(player==null||exporting)return;boolean playing=player.isPlaying();player.pause();try{player.setVideoEffects(videoEffects(endMs-startMs,false,false));player.setMediaItem(media(startMs,endMs));player.setPlaybackSpeed(speed);player.setVolume(hasAudio?volume:0);player.prepare();seekAbsolute(absolute);if(playing)player.play();}catch(Exception e){status.setText("Preview unavailable · Try Reset");}}
@@ -137,6 +139,7 @@ public final class VideoEditActivity extends ComponentActivity {
   if(exporting)return;for(int i=0;i<tabs.getChildCount();i++){Button b=(Button)tabs.getChildAt(i);boolean active=b.getText().toString().equals(tab);b.setTextColor(active?BG:FG);b.setBackground(shape(active?GOLD:PANEL,active?0:0xff383a42));}
   panel.removeAllViews();
   switch(tab){
+   case "Templates":templateCards();break;
    case "Trim":{
     panel.addView(label("Trim range   "+clock(startMs)+" – "+clock(endMs),14,GOLD));
     slider("Start",duration,startMs,v->startMs=Math.min(v,endMs-500),()->{rebuildPreview(startMs);renderPanel("Trim");});
@@ -155,13 +158,33 @@ public final class VideoEditActivity extends ComponentActivity {
    case "Export":choices("Output quality",new String[]{"720p HD","1080p Full HD"},shortSide==720?0:1,i->shortSide=i==0?720:1080);panel.addView(label("H.264 MP4 · original audio unless muted · saved to Movies/ProLensAI",13,MUTED));addButton(panel,"Export to gallery",true,()->beginExport(false,false,0));break;
   }
  }
+ private void selectTheme(SmartTemplates.Theme selected,boolean preview){
+  theme=selected;themeTitle=selected.title;themeSubtitle=selected.subtitle;look=selected.look;intensity=selected.intensity;ratio=1;
+  if(preview&&player!=null){player.pause();applyPreview();seekAbsolute(startMs);}
+ }
+ private void templateCards(){
+  panel.addView(label(theme==null?"Choose an animated theme":theme.name+" · "+theme.category,16,GOLD));
+  if(theme!=null)panel.addView(label(theme.description,12,MUTED));
+  HorizontalScrollView strip=new HorizontalScrollView(this);strip.setHorizontalScrollBarEnabled(false);LinearLayout row=row();Bitmap example=null;if(frames!=null)for(Bitmap b:frames)if(b!=null){example=b;break;}
+  for(SmartTemplates.Theme item:SmartTemplates.CATALOG){
+   boolean active=theme!=null&&theme.id.equals(item.id);LinearLayout card=column();card.setPadding(dp(4),dp(4),dp(4),dp(4));card.setBackground(shape(active?0xff352e22:PANEL,active?GOLD:0xff383a42));SmartTemplates.Preview preview=new SmartTemplates.Preview(this,item,false);preview.setSource(example);card.addView(preview,new LinearLayout.LayoutParams(-1,dp(142)));TextView name=label(item.name,11,FG);name.setGravity(Gravity.CENTER);card.addView(name);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(106),-2);lp.rightMargin=dp(7);row.addView(card,lp);card.setFocusable(true);card.setContentDescription("Apply "+item.name);card.setOnClickListener(view->{if(exporting)return;selectTheme(item,true);renderPanel("Templates");});
+  }
+  strip.addView(row);panel.addView(strip);
+  if(theme==null){panel.addView(label("Select a theme to apply motion graphics, title animation, reel framing and a colour look. Press Play to preview your video.",12,MUTED));return;}
+  EditText headline=new EditText(this),sub=new EditText(this);headline.setTextColor(FG);headline.setHintTextColor(MUTED);headline.setHint("Your title");headline.setSingleLine(true);headline.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});headline.setText(themeTitle);panel.addView(headline);
+  sub.setTextColor(FG);sub.setHintTextColor(MUTED);sub.setHint("Creator name, brand or subtitle");sub.setSingleLine(true);sub.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(90)});sub.setText(themeSubtitle);panel.addView(sub);
+  headline.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){themeTitle=s.toString();}public void afterTextChanged(Editable e){}});
+  sub.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){themeSubtitle=s.toString();}public void afterTextChanged(Editable e){}});
+  addButton(panel,"Apply animation & titles",true,()->{android.view.inputmethod.InputMethodManager ime=(android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(ime!=null)ime.hideSoftInputFromWindow(headline.getWindowToken(),0);headline.clearFocus();sub.clearFocus();applyPreview();seekAbsolute(startMs);});
+  addButton(panel,"Remove animated theme",false,()->{theme=null;themeTitle=themeSubtitle="";applyPreview();renderPanel("Templates");});
+ }
  private int speedIndex(){for(int i=0;i<SPEEDS.length;i++)if(SPEEDS[i]==speed)return i;return 2;}
  private void filterCards(){
   panel.addView(label("Swipe to preview your looks",14,GOLD));HorizontalScrollView strip=new HorizontalScrollView(this);strip.setHorizontalScrollBarEnabled(false);LinearLayout r=row();LinearLayout[] cards=new LinearLayout[LOOKS.length];Bitmap example=null;for(Bitmap b:frames)if(b!=null){example=b;break;}
   for(int i=0;i<LOOKS.length;i++){final int f=i;LinearLayout card=column();card.setPadding(dp(4),dp(4),dp(4),dp(4));card.setBackground(shape(i==look?0xff352e22:PANEL,i==look?GOLD:0xff383a42));ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setImageBitmap(example);float[] p=RECIPES[i];ColorMatrix matrix=new ColorMatrix();matrix.setSaturation(Math.max(0,1+p[3]/100f));matrix.postConcat(new ColorMatrix(new float[]{p[0],0,0,0,p[4]*255,0,p[1],0,0,p[4]*255,0,0,p[2],0,p[4]*255,0,0,0,1,0}));image.setColorFilter(new ColorMatrixColorFilter(matrix));card.addView(image,new LinearLayout.LayoutParams(-1,dp(64)));TextView t=label(LOOKS[i],11,FG);t.setGravity(Gravity.CENTER);card.addView(t);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(102),-2);lp.setMargins(0,0,dp(6),0);r.addView(card,lp);cards[i]=card;card.setFocusable(true);card.setContentDescription(LOOKS[i]+" filter");card.setOnClickListener(v->{look=f;for(int x=0;x<cards.length;x++)cards[x].setBackground(shape(x==f?0xff352e22:PANEL,x==f?GOLD:0xff383a42));applyPreview();});}
   strip.addView(r);panel.addView(strip);
  }
- private void reset(){if(exporting)return;look=ratio=rotation=fade=0;position=2;intensity=volume=speed=1;brightness=contrast=saturation=0;caption="";startMs=0;endMs=duration;shortSide=1080;rebuildPreview(0);renderPanel("Trim");}
+ private void reset(){if(exporting)return;look=ratio=rotation=fade=0;position=2;intensity=volume=speed=1;brightness=contrast=saturation=0;caption="";theme=null;themeTitle=themeSubtitle="";startMs=0;endMs=duration;shortSide=1080;rebuildPreview(0);renderPanel("Trim");}
  private void split(){int at=timeline.getProgress();if(at<startMs+500||at>endMs-500){status.setText("Move the playhead at least 0.5 seconds inside the trim range.");return;}new AlertDialog.Builder(this).setTitle("Split at "+clock(at)).setItems(new String[]{"Keep left segment","Keep right segment","Export both segments as separate videos"},(d,k)->{if(k==0){endMs=at;rebuildPreview(startMs);renderPanel("Trim");}else if(k==1){startMs=at;rebuildPreview(startMs);renderPanel("Trim");}else beginExport(false,true,at);}).setNegativeButton("Cancel",null).show();}
  private static float clamp(float v,float lo,float hi){return Math.max(lo,Math.min(hi,v));}
  private List<Effect> videoEffects(int clipMs,boolean output,boolean afterSpeed){
@@ -172,6 +195,7 @@ public final class VideoEditActivity extends ComponentActivity {
   if(rotation!=0)effects.add(new androidx.media3.effect.ScaleAndRotateTransformation.Builder().setRotationDegrees(-rotation).build());
   if(ratio!=0)effects.add(Presentation.createForAspectRatio(ASPECT[ratio],Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP));
   if(output)effects.add(Presentation.createForShortSide(shortSide));
+  if(theme!=null)effects.addAll(SmartTemplates.effects(theme,themeTitle,themeSubtitle,(long)(clipMs*1000L/(afterSpeed?speed:1))));
   if(!caption.trim().isEmpty()){
    SpannableString text=new SpannableString(caption.trim());text.setSpan(new ForegroundColorSpan(Color.WHITE),0,text.length(),0);text.setSpan(new BackgroundColorSpan(0xb8000000),0,text.length(),0);text.setSpan(new StyleSpan(Typeface.BOLD),0,text.length(),0);
    float y=position==0?.72f:position==1?0f:-.72f;StaticOverlaySettings settings=new StaticOverlaySettings.Builder().setBackgroundFrameAnchor(0,y).setOverlayFrameAnchor(0,0).setScale(.55f,.55f).build();

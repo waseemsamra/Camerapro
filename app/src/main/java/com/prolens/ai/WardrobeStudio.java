@@ -142,6 +142,7 @@ final class WardrobeStudio {
   if(StudioNavigation.CAMERA.equals(key)){closeNavigationPage();return;}
   if(StudioNavigation.VIDEO.equals(key)){closeNavigationPage();host.openVideoFromMenu();return;}
   if(StudioNavigation.EDIT.equals(key)){closeNavigationPage();host.openEditFromMenu();return;}
+  if(StudioNavigation.TEMPLATES.equals(key)){closeNavigationPage();host.openTemplatesFromMenu();return;}
   if(StudioNavigation.STYLES.equals(key)){closeNavigationPage();host.openStylesFromMenu();return;}
   pendingNavigation=null;
   async("Opening studio…",()->{load();return !refresh.isEmpty();},res->{

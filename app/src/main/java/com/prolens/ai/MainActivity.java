@@ -446,11 +446,13 @@ public class MainActivity extends ComponentActivity {
  }
  void openVideoFromMenu(){if(busy||binding||countdown)return;Intent intent=new Intent(this,VideoActivity.class);intent.putExtra("front",front);startActivity(intent);}
  void openStylesFromMenu(){openStyleHome();}
+ void openTemplatesFromMenu(){if(!busy&&!binding&&!countdown&&!styleBusy)startActivity(new Intent(this,SmartTemplatesActivity.class));}
  void openEditFromMenu(){
   if(busy||binding||countdown||styleBusy||isDestroyed())return;armed=false;clearDirector();auto.setText(mode==DIRECTOR?"AI: PAUSED":"Auto: OFF");
   android.app.Dialog dialog=new android.app.Dialog(this,android.R.style.Theme_Material_NoActionBar);
   LinearLayout page=new LinearLayout(this);page.setOrientation(1);page.setPadding(dp(20),dp(18),dp(20),dp(24));page.setBackgroundColor(INK);
   page.addView(hubText("Edit Studio",27,GOLD,true));page.addView(hubText("Create photos and reels. Originals stay unchanged.",14,MUTED,false));
+  LinearLayout templates=new LinearLayout(this);templates.setOrientation(1);templates.setPadding(dp(14),dp(14),dp(14),dp(14));templates.setBackground(surface(0xff28231b,GOLD,18));LinearLayout.LayoutParams tp=new LinearLayout.LayoutParams(-1,-2);tp.topMargin=dp(12);page.addView(templates,tp);templates.addView(hubText("Smart Templates",22,GOLD,true));templates.addView(hubText("Choose an animated theme and add your own video. Ten original motion designs.",13,MUTED,false));Button browse=button(controlRow(templates),"Browse animated themes");browse.setTextColor(GOLD);browse.setOnClickListener(v->{dialog.dismiss();openTemplatesFromMenu();});
   LinearLayout photo=new LinearLayout(this);photo.setOrientation(1);photo.setPadding(dp(14),dp(14),dp(14),dp(14));photo.setBackground(surface(PANEL,0xff383a42,18));LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);pp.topMargin=dp(16);page.addView(photo,pp);photo.addView(hubText("Photo editor",20,Color.WHITE,true));photo.addView(hubText("Visual filters, crop, rotate, exposure, tint, fine detail and noise reduction.",13,MUTED,false));
   Button editPhoto=button(controlRow(photo),lastPhoto==null?"Choose photo":"Edit latest photo");editPhoto.setTextColor(GOLD);editPhoto.setOnClickListener(v->{dialog.dismiss();if(lastPhoto!=null)openStudio(lastPhoto);else pickEditPhoto();});
   button(controlRow(photo),"Import another photo").setOnClickListener(v->{dialog.dismiss();pickEditPhoto();});
