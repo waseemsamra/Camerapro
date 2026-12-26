@@ -147,7 +147,7 @@ final class SmartTemplates {
    }
    default:{
     // Minimal: a thin timeline progress bar and quiet, centered title.
-    float left=m,right=w-m;line(canvas,p,alpha(theme.primary,.26f*visible),2,left,h*.10f,right,h*.10f);line(canvas,p,alpha(theme.secondary,.95f*visible),4,left,h*.10f,left+(right-left)*u);circle(canvas,p,alpha(theme.secondary,.94f*visible),left+(right-left)*u,h*.10f,4);
+    float left=m,right=w-m;line(canvas,p,alpha(theme.primary,.26f*visible),2,left,h*.10f,right,h*.10f);line(canvas,p,alpha(theme.secondary,.95f*visible),4,left,h*.10f,left+(right-left)*u,h*.10f);circle(canvas,p,alpha(theme.secondary,.94f*visible),left+(right-left)*u,h*.10f,4);
     float len=84*in;line(canvas,p,alpha(theme.primary,.72f*visible),2,cx-len,y-85,cx+len,y-85);face=LIGHT;align=Paint.Align.CENTER;tx=cx;titleSize=Math.min(61,w*.075f);break;
    }
   }
@@ -195,7 +195,7 @@ final class SmartTemplates {
     p.setShader(new LinearGradient(0,0,w,h,new int[]{0xff101114,alpha(theme.secondary,.7f),0xff171b22},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);
     float tm=(SystemClock.uptimeMillis()-start)/1000f;float x=w*(.50f+.10f*sin(tm*.7f)),y=h*.41f;float r=Math.min(w,h)*.45f;p.setShader(new RadialGradient(x,y,Math.max(1,r),new int[]{alpha(theme.primary,.7f),alpha(theme.secondary,.14f),0},null,Shader.TileMode.CLAMP));c.drawCircle(x,y,r,p);p.setShader(null);
    }
-   long t=animate?((SystemClock.uptimeMillis()-start)%6000)*1000:1750000;draw(c,w,h,theme,theme.title,theme.subtitle,t,6000000);
+   long t=animate?((SystemClock.uptimeMillis()-start)%6000)*1000:1750000;SmartTemplates.draw(c,w,h,theme,theme.title,theme.subtitle,t,6000000);
    if(animate&&isShown()&&hasWindowFocus())postInvalidateDelayed(33);
   }
   @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused&&animate)invalidate();}
