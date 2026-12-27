@@ -36,6 +36,37 @@ class VideoTests(unittest.TestCase):
     def test_invalid_choice(self):
         for data in [dict(BASE,outfit_id=JOB),dict(BASE,custom_outfit=''),dict(BASE,scene='bad'),dict(BASE,resolution='4k')]:
             with self.assertRaises(v.Problem):v.settings(data,'token',RATES)
+    def test_all_smart_templates_use_server_owned_outfit_and_background(self):
+        expected={'royal-reveal','runway-editorial','pearl-beauty','city-rush','horizon-stories','signature-product','cafe-moments','property-reveal','creator-pulse','minimal-story'}
+        self.assertEqual(set(v.SMART_TEMPLATES),expected)
+        for ident, preset in v.SMART_TEMPLATES.items():
+            data=dict(BASE,template_id=ident,custom_outfit='')
+            s=v.settings(data,'token',RATES)
+            prompt=v.prompt_for(s)
+            self.assertEqual(s['credits'],230)
+            self.assertEqual(s['scene'],preset['scene'])
+            self.assertIn(preset['outfit'],prompt)
+            self.assertIn(preset['instruction'],prompt)
+            self.assertIn("recognizable identity",prompt)
+            self.assertIn("original voice",prompt)
+            self.assertIn("foreground products",prompt)
+    def test_template_rejects_unknown_or_conflicting_manual_settings(self):
+        for data in [dict(BASE,template_id='unknown',custom_outfit=''),dict(BASE,template_id='pearl-beauty'),dict(BASE,template_id='pearl-beauty',custom_outfit='',scene='rooftop'),dict(BASE,template_id='pearl-beauty',custom_outfit='',outfit_id=JOB)]:
+            with self.assertRaises(v.Problem):v.settings(data,'token',RATES)
+    def test_smart_template_submission_names_job_and_keeps_audio(self):
+        row={'id':JOB,'status':'queued','credits':230,'duration_ms':22570,'resolution':'720p','outfit_name':'AI template: Pearl Beauty'}
+        fake=types.SimpleNamespace(upload_file=MagicMock(return_value='https://v3b.fal.media/source.mp4'))
+        with patch.dict(sys.modules,{'fal_client':fake}),patch.object(v,'get_job',side_effect=[None,row]),patch.object(v,'probe',return_value=22570),patch.object(v.wardrobe,'call',return_value='reserved') as db,patch.object(v,'provider_request',return_value={'request_id':JOB}) as provider,patch.object(v,'patch_job'):
+            result=v.start(Handler(dict(BASE,custom_outfit='',template_id='pearl-beauty')),'token',UID,RATES)
+            self.assertEqual(result['template_id'],'pearl-beauty')
+            self.assertIn('premium beauty studio',provider.call_args.args[1]['prompt'])
+            self.assertTrue(provider.call_args.args[1]['keep_audio'])
+            self.assertEqual(db.call_args.kwargs['data']['p_name'],'AI template: Pearl Beauty')
+            self.assertEqual(db.call_args.kwargs['data']['p_scene'],'executive')
+            self.assertEqual(db.call_args.kwargs['data']['p_cost'],230)
+    def test_manual_job_does_not_get_template_id(self):
+        row={'id':JOB,'status':'completed','credits':230,'duration_ms':22570,'resolution':'720p','outfit_name':'Custom video outfit'}
+        self.assertIsNone(v.response(row)['template_id'])
     def test_catalog_reference(self):
         with patch.object(v.wardrobe,'get_item',return_value={'id':JOB,'name':'Formal outfit'}):
             s=v.settings(dict(BASE,custom_outfit='',outfit_id=JOB),'t',RATES)

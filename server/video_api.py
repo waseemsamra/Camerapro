@@ -35,6 +35,79 @@ SCENES = {
     "executive": "Change the environment to a tasteful modern executive lounge; keep the subject's posture, motion and camera perspective.",
     "rooftop": "Change the environment to an elegant city rooftop at golden hour, retaining the subject's original motion and camera perspective.",
 }
+SMART_TEMPLATES = {
+    "royal-reveal": {
+        "name": "Royal Reveal",
+        "scene": "executive",
+        "outfit": "Tailored black-and-gold evening wear, elegant understated jewelry",
+        "background": "An opulent warm chandelier hotel ballroom with dark marble and gold details",
+        "instruction": "Change the background to an elegant grand hotel ballroom, warm chandelier lighting and tasteful gold marble architecture."
+    },
+    "runway-editorial": {
+        "name": "Runway Editorial",
+        "scene": "executive",
+        "outfit": "Sophisticated neutral high-fashion tailored outfit",
+        "background": "A refined minimalist editorial fashion studio with neutral set and soft studio lights",
+        "instruction": "Replace the background with a modern minimalist beige editorial fashion studio, architectural panels and soft sculpted lighting."
+    },
+    "pearl-beauty": {
+        "name": "Pearl Beauty",
+        "scene": "executive",
+        "outfit": "Refined pearl ivory or blush satin clothing, naturally styled",
+        "background": "A luminous luxury beauty studio with rose tones, pearl accents and soft daylight",
+        "instruction": "Replace the environment with a premium beauty studio, ivory and muted blush pink materials, diffused soft daylight and subtle pearl-inspired accents. Preserve all cosmetic bottles, packaging, product labels, hands and demonstrations."
+    },
+    "city-rush": {
+        "name": "City Rush",
+        "scene": "rooftop",
+        "outfit": "Contemporary streetwear, sleek dark layers and subtle teal detail",
+        "background": "A modern city street at blue hour with cyan and warm amber lighting",
+        "instruction": "Transform the environment into a contemporary city street at blue hour with teal and amber practical lights, keeping camera movement and geometry consistent."
+    },
+    "horizon-stories": {
+        "name": "Horizon Stories",
+        "scene": "rooftop",
+        "outfit": "Elegant breathable travel wear in warm sand and linen tones",
+        "background": "A scenic desert mountain overlook at golden hour",
+        "instruction": "Replace the backdrop with a scenic desert mountain overlook at golden hour, atmospheric layered scenery and realistic outdoor light; keep the same subject position, surfaces and movement needed for the original action."
+    },
+    "signature-product": {
+        "name": "Signature Product",
+        "scene": "executive",
+        "outfit": "Polished neutral brand-presenter attire with understated premium styling",
+        "background": "A high-end product studio with warm stone, dramatic diffused light and clean surfaces",
+        "instruction": "Transform the environment into a premium product presentation studio with warm neutral stone and soft directional lighting. Preserve every original product, original brand packaging, label legibility, size, placement, hand interaction and action sequence; do not invent product details."
+    },
+    "cafe-moments": {
+        "name": "Café Moments",
+        "scene": "luxury_cafe",
+        "outfit": "Warm cream and caramel casual-chic outfit",
+        "background": "A cozy luxury café with soft window daylight and warm décor",
+        "instruction": "Replace the environment with a cozy upscale cafe with warm timber, cream decor and daylight. Preserve the original food, drinks, table interactions and movements."
+    },
+    "property-reveal": {
+        "name": "Property Reveal",
+        "scene": "executive",
+        "outfit": "Premium professional tailored attire in neutral tones",
+        "background": "An elegant modern luxury interior with architectural glass and neutral finishes",
+        "instruction": "If the input is a fictional or staged presenter clip, transform the environment into an elegant contemporary interior set. Preserve all actual property details if the source depicts a real listed property; do not misrepresent a real property. Keep original physical layout and subject motion."
+    },
+    "creator-pulse": {
+        "name": "Creator Pulse",
+        "scene": "rooftop",
+        "outfit": "Bold modern creator streetwear with playful lavender and teal accents",
+        "background": "A vibrant contemporary creator studio or urban rooftop with colorful accent lighting",
+        "instruction": "Transform background to a tasteful contemporary creator studio with vibrant lavender and teal accent lights, preserving subject motion and original interaction surfaces."
+    },
+    "minimal-story": {
+        "name": "Minimal Story",
+        "scene": "luxury_cafe",
+        "outfit": "Clean minimal neutral everyday outfit in ivory and soft linen",
+        "background": "A calm sunlit minimal lifestyle interior with cream linen and greenery",
+        "instruction": "Replace the background with a calm sunlit minimalist lifestyle interior, cream linen, pale wood and greenery with gentle natural lighting."
+    }
+}
+
 RATES = {"720p": 188, "1080p": 282}  # estimated provider cost in thousandths of USD / full source second
 
 
@@ -82,6 +155,19 @@ def settings(data, token, rates):
         raise Problem(400, "Invalid quality or scene preset")
     outfit_id = data.get("outfit_id") or None
     custom = data.get("custom_outfit", "")
+    template_id = data.get("template_id")
+    template = None
+    if template_id is not None:
+        if not isinstance(template_id, str) or template_id not in SMART_TEMPLATES:
+            raise Problem(400, "Unknown AI smart template")
+        if outfit_id or custom or scene != "original":
+            raise Problem(400, "AI smart templates use their own clothing and scene presets")
+        template = SMART_TEMPLATES[template_id]
+        # Existing wallet/job reservation RPC accepts only the established scene buckets.
+        # The deterministic template name is persisted as outfit_name; use its exact scene
+        # instruction for provider processing rather than the broad compatibility bucket.
+        scene = template["scene"]
+        custom = template["outfit"]
     if not isinstance(custom, str) or len(custom) > 500:
         raise Problem(400, "Outfit description must be at most 500 characters")
     custom = custom.strip()
@@ -90,7 +176,7 @@ def settings(data, token, rates):
     item = wardrobe.get_item(outfit_id, token) if outfit_id else None
     seconds = math.ceil(ms / 1000)
     return {"duration_ms": ms, "resolution": resolution, "scene": scene,
-            "item": item, "custom": custom, "credits": seconds * rates[resolution],
+            "item": item, "custom": custom, "template": template, "template_id": template_id, "credits": seconds * rates[resolution],
             "estimated_provider_usd": round(seconds * RATES[resolution] / 1000, 3)}
 
 
@@ -144,7 +230,9 @@ def safe_result_url(value):
 
 
 def response(row):
-    return {"id":row["id"],"status":row["status"],"credits":row["credits"],
+    name=row.get("outfit_name","Video outfit")
+    template_id=next((ident for ident,preset in SMART_TEMPLATES.items() if name=="AI template: "+preset["name"]),None)
+    return {"id":row["id"],"template_id":template_id,"status":row["status"],"credits":row["credits"],
             "duration_ms":row["duration_ms"],"resolution":row["resolution"],
             "outfit_name":row.get("outfit_name","Video outfit"),"created_at":row.get("created_at"),
             "video_url":row.get("result_url") if row["status"] == "completed" else None,
@@ -192,7 +280,16 @@ def prompt_for(s):
         outfit = "Replace only the visible clothing with the actual garment in @Image1: match its cut, colors, fabric and pattern. Do not copy a person from the clothing reference."
     else:
         outfit = "Replace the subject's visible clothing with this outfit description: " + s["custom"]
-    return ("Edit @Video1 as a realistic wardrobe change. " + outfit + " " + SCENES[s["scene"]] +
+    template=s.get("template")
+    if template:
+        # Never use the sample model as a character reference. Edit the original person, not their identity.
+        outfit = "Restyle visible clothing in this style, adapting the cut naturally to the original person and maintaining appropriate coverage: " + template["outfit"] + ". Do not change exposed skin or body shape. "
+        scene=template["instruction"]
+        preservation=" Preserve all original foreground products, packaging, readable logos and text, hands, tools and object interactions. If no person is visible, do not invent one; transform only suitable background elements. "
+    else:
+        scene=SCENES[s["scene"]]
+        preservation=""
+    return ("Edit @Video1 as a realistic wardrobe and environment change. " + outfit + " " + scene + preservation +
         " Preserve the person's recognizable identity, natural complexion, age, facial geometry, body proportions, expression, lip movements, hands, posture, exact action timing and original voice. Do not change face, add people, text or music. Keep the same video duration and camera motion. Clothing must remain consistent across frames with natural folds and realistic lighting.")
 
 
@@ -233,7 +330,7 @@ def start(h, token, uid, rates):
                 raise Problem(400,"Invalid garment reference")
         reserved=wardrobe.call("/rest/v1/rpc/prolens_reserve_video",method="POST",admin=True,data={
             "p_user":uid,"p_job":ident,"p_outfit":s["item"]["id"] if s["item"] else None,
-            "p_name":s["item"]["name"] if s["item"] else "Custom video outfit","p_cost":s["credits"],
+            "p_name":("AI template: "+s["template"]["name"]) if s.get("template") else s["item"]["name"] if s["item"] else "Custom video outfit","p_cost":s["credits"],
             "p_ms":s["duration_ms"],"p_resolution":s["resolution"],"p_scene":s["scene"]})
         if reserved == "existing":
             return response(get_job(uid,ident))
@@ -311,7 +408,7 @@ def handle(h):
         token,uid=wardrobe.auth(h)
         if path.path=="/v1/video/config" and h.command=="GET":
             ready,rates=config()
-            h.reply(200,{"enabled":ready and pilot_allowed(uid),"max_duration_ms":MAX_MS,"model":MODEL,"rates":rates,"scenes":list(SCENES)})
+            h.reply(200,{"enabled":ready and pilot_allowed(uid),"max_duration_ms":MAX_MS,"model":MODEL,"rates":rates,"scenes":list(SCENES),"smart_templates":[{"id":ident,"name":item["name"],"outfit":item["outfit"],"background":item["background"]} for ident,item in SMART_TEMPLATES.items()] if ready and pilot_allowed(uid) else []})
         elif path.path=="/v1/video/quote" and h.command=="POST":
             s=settings(json_body(h),token,require_ready(uid))
             h.reply(200,{"credits":s["credits"],"duration_ms":s["duration_ms"],"estimated_provider_usd":s["estimated_provider_usd"]})

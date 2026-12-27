@@ -35,7 +35,7 @@ final class WardrobeStudio {
  private boolean loaded=false,shared=false;
  private volatile boolean running=false;
  private Uri portrait;
- private VideoWardrobeStudio videoWardrobe;
+ private VideoWardrobeStudio videoWardrobe;private Uri pendingSmartVideo;private String pendingSmartTemplate;
  @androidx.media3.common.util.UnstableApi private VideoWardrobeStudio videoWardrobe(){if(videoWardrobe==null)videoWardrobe=new VideoWardrobeStudio(host,worker,(path,body)->api(path,body),()->{ensureSession();return access;});return videoWardrobe;}
  private String pendingId,pendingName;
  private int offset=0;
@@ -95,6 +95,17 @@ final class WardrobeStudio {
   if(access.isEmpty())throw new ApiError(401,"Sign in again");
  }
  void open(Uri source){if(!alive()||running)return;accountEntry=false;portrait=source;async("Opening wardrobe…",()->{load();return !refresh.isEmpty();},value->{if((Boolean)value)showMenu();else login();});}
+ @androidx.media3.common.util.UnstableApi
+ void openSmartTemplate(Uri source,String id){
+  if(!alive()||running||source==null||SmartTemplates.find(id)==null)return;
+  pendingNavigation=null;accountEntry=true;pendingSmartVideo=source;pendingSmartTemplate=id;
+  async("Opening AI Smart Template…",()->{load();return !refresh.isEmpty();},value->{if((Boolean)value)continueSmartTemplate();else login();});
+ }
+ @androidx.media3.common.util.UnstableApi
+ private void continueSmartTemplate(){
+  Uri source=pendingSmartVideo;String id=pendingSmartTemplate;pendingSmartVideo=null;pendingSmartTemplate=null;
+  if(source!=null&&SmartTemplates.find(id)!=null)videoWardrobe().pickedTemplate(source,id);
+ }
  private boolean accountEntry=false;
  private static final int BG=0xff101114, CARD=0xff1c1e23, GOLD=0xffe5c68c, FG=0xfff5f3ef, SOFT=0xffb4b6bd;
  private android.graphics.drawable.GradientDrawable shape(int fill,int stroke,int radius){
@@ -228,9 +239,9 @@ final class WardrobeStudio {
   EditText pass=field(l,"PASSWORD",registering?"At least 8 characters":"Enter your password",android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);pass.setAutofillHints(registering?"newPassword":View.AUTOFILL_HINT_PASSWORD);
   CheckBox reveal=new CheckBox(host);reveal.setText("Show password");reveal.setTextSize(11);reveal.setTextColor(SOFT);l.addView(reveal);reveal.setOnCheckedChangeListener((b,checked)->{pass.setTransformationMethod(checked?android.text.method.HideReturnsTransformationMethod.getInstance():android.text.method.PasswordTransformationMethod.getInstance());pass.setSelection(pass.length());});
   TextView feedback=smallLabel("",12,0xffffb0a1);l.addView(feedback);final android.app.Dialog[] holder=new android.app.Dialog[1];
-  Button submit=accountButton(l,registering?"Create account":"Sign in",true,()->{String e=email.getText().toString().trim(),p=pass.getText().toString();if(!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()){email.setError("Enter a valid email");return;}if(p.isEmpty()||(registering&&p.length()<8)){pass.setError(registering?"Use at least 8 characters":"Enter your password");return;}if(running)return;running=true;feedback.setText("Connecting securely…");worker.execute(()->{JSONObject result=null;Exception error=null;try{result=request(registering?"/v1/account/signup":"/v1/account/login",new JSONObject().put("email",e).put("password",p),"");boolean verify=result.optBoolean("verification_required");if(!verify){if(result.optString("access_token").isEmpty()||result.optString("refresh_token").isEmpty())throw new IOException("No account session returned");accept(result);}}catch(Exception ex){error=ex;}final JSONObject response=result;final Exception failure=error;host.runOnUiThread(()->{running=false;if(!alive()||holder[0]==null||!holder[0].isShowing())return;if(failure!=null){feedback.setText(failure.getMessage()==null?"Unable to connect. Try again.":failure.getMessage());return;}holder[0].dismiss();if(response.optBoolean("verification_required"))note("Check your email","Confirm your email, then return to sign in.",()->login(false,e));else if(pendingNavigation!=null){String target=pendingNavigation;pendingNavigation=null;welcomeAnimation(()->navigateSignedIn(target));}else if(accountEntry)welcomeAnimation(this::accountHome);else welcomeAnimation(this::showMenu);});});});
+  Button submit=accountButton(l,registering?"Create account":"Sign in",true,()->{String e=email.getText().toString().trim(),p=pass.getText().toString();if(!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()){email.setError("Enter a valid email");return;}if(p.isEmpty()||(registering&&p.length()<8)){pass.setError(registering?"Use at least 8 characters":"Enter your password");return;}if(running)return;running=true;feedback.setText("Connecting securely…");worker.execute(()->{JSONObject result=null;Exception error=null;try{result=request(registering?"/v1/account/signup":"/v1/account/login",new JSONObject().put("email",e).put("password",p),"");boolean verify=result.optBoolean("verification_required");if(!verify){if(result.optString("access_token").isEmpty()||result.optString("refresh_token").isEmpty())throw new IOException("No account session returned");accept(result);}}catch(Exception ex){error=ex;}final JSONObject response=result;final Exception failure=error;host.runOnUiThread(()->{running=false;if(!alive()||holder[0]==null||!holder[0].isShowing())return;if(failure!=null){feedback.setText(failure.getMessage()==null?"Unable to connect. Try again.":failure.getMessage());return;}holder[0].dismiss();if(response.optBoolean("verification_required"))note("Check your email","Confirm your email, then return to sign in.",()->login(false,e));else if(pendingSmartVideo!=null&&pendingSmartTemplate!=null){welcomeAnimation(this::continueSmartTemplate);}else if(pendingNavigation!=null){String target=pendingNavigation;pendingNavigation=null;welcomeAnimation(()->navigateSignedIn(target));}else if(accountEntry)welcomeAnimation(this::accountHome);else welcomeAnimation(this::showMenu);});});});
   accountButton(l,registering?"Already registered? Sign in":"New here? Create account",false,()->{if(running)return;String e=email.getText().toString().trim();holder[0].dismiss();login(!registering,e);});
-  accountButton(l,"Continue to camera",false,()->{if(!running){pendingNavigation=null;holder[0].dismiss();}});accountButton(l,"Plans & pricing",false,()->{if(!running){String e=email.getText().toString().trim();holder[0].dismiss();plansPage(false,()->login(registering,e));}});space(l,4);TextView footer=smallLabel("Your camera works offline. Cloud features require an account.",11,SOFT);footer.setGravity(android.view.Gravity.CENTER);l.addView(footer);holder[0]=accountDialog(l);holder[0].setCancelable(false);
+  accountButton(l,"Continue to camera",false,()->{if(!running){pendingNavigation=null;pendingSmartVideo=null;pendingSmartTemplate=null;holder[0].dismiss();}});accountButton(l,"Plans & pricing",false,()->{if(!running){String e=email.getText().toString().trim();holder[0].dismiss();plansPage(false,()->login(registering,e));}});space(l,4);TextView footer=smallLabel("Your camera works offline. Cloud features require an account.",11,SOFT);footer.setGravity(android.view.Gravity.CENTER);l.addView(footer);holder[0]=accountDialog(l);holder[0].setCancelable(false);
  }
  private void welcomeAnimation(Runnable next){
   if(!alive())return;android.app.Dialog d=new android.app.Dialog(host,android.R.style.Theme_Material_NoActionBar);d.setCancelable(false);
