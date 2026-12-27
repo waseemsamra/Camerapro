@@ -37,8 +37,13 @@ class VideoTests(unittest.TestCase):
         for data in [dict(BASE,outfit_id=JOB),dict(BASE,custom_outfit=''),dict(BASE,scene='bad'),dict(BASE,resolution='4k')]:
             with self.assertRaises(v.Problem):v.settings(data,'token',RATES)
     def test_all_smart_templates_use_server_owned_outfit_and_background(self):
-        expected={'royal-reveal','runway-editorial','pearl-beauty','city-rush','horizon-stories','signature-product','cafe-moments','property-reveal','creator-pulse','minimal-story'}
+        expected={"royal-reveal","runway-editorial","pearl-beauty","city-rush","horizon-stories","signature-product","cafe-moments","property-reveal","creator-pulse","minimal-story","velvet-gala","paris-chic","rose-quartz","urban-denim","coastal-escape","clean-tech","garden-brunch","glass-penthouse","pop-studio","morning-linen","midnight-luxe","monochrome-muse","golden-glow","retro-weekend","alpine-retreat","artisan-story","noir-dining","marble-residence","neon-night","rainy-day","emerald-palace","desert-couture","botanical-spa","sport-luxe","tropical-retreat","studio-unbox","tea-lounge","urban-loft","cherry-pop","bookish-hours","starlight-affair","tokyo-tailored","ice-crystal","sandstone-street","city-postcard","black-label","sunset-terrace","garden-villa","electric-sport","quiet-evening"}
         self.assertEqual(set(v.SMART_TEMPLATES),expected)
+        self.assertEqual(len(v.SMART_TEMPLATES),50)
+        self.assertEqual(len({p["name"] for p in v.SMART_TEMPLATES.values()}),50)
+        self.assertEqual(len({p["outfit"] for p in v.SMART_TEMPLATES.values()}),50)
+        self.assertEqual(len({p["background"] for p in v.SMART_TEMPLATES.values()}),50)
+
         for ident, preset in v.SMART_TEMPLATES.items():
             data=dict(BASE,template_id=ident,custom_outfit='')
             s=v.settings(data,'token',RATES)
@@ -50,6 +55,21 @@ class VideoTests(unittest.TestCase):
             self.assertIn("recognizable identity",prompt)
             self.assertIn("original voice",prompt)
             self.assertIn("foreground products",prompt)
+    def test_android_smart_template_catalog_matches_server(self):
+        from pathlib import Path
+        import re
+        root=Path(__file__).resolve().parent.parent
+        body=(root/"app/src/main/java/com/prolens/ai/SmartTemplates.java").read_text()
+        records=re.findall(r'new Theme\("([^"]+)","([^"]+)","([^"]+)"',body)
+        self.assertEqual(len(records),50)
+        self.assertEqual({i:n for i,n,_ in records},{i:p["name"] for i,p in v.SMART_TEMPLATES.items()})
+        categories={c for _,_,c in records}
+        self.assertEqual(len(categories),10)
+        for c in categories:self.assertEqual(sum(row[2]==c for row in records),5)
+        for ident,preset in v.SMART_TEMPLATES.items():
+            row=next(line for line in body.splitlines() if line.strip().startswith('new Theme("'+ident+'",'))
+            self.assertIn(preset["outfit"],row)
+            self.assertIn(preset["background"],row)
     def test_template_rejects_unknown_or_conflicting_manual_settings(self):
         for data in [dict(BASE,template_id='unknown',custom_outfit=''),dict(BASE,template_id='pearl-beauty'),dict(BASE,template_id='pearl-beauty',custom_outfit='',scene='rooftop'),dict(BASE,template_id='pearl-beauty',custom_outfit='',outfit_id=JOB)]:
             with self.assertRaises(v.Problem):v.settings(data,'token',RATES)

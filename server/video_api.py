@@ -105,6 +105,286 @@ SMART_TEMPLATES = {
         "outfit": "Clean minimal neutral everyday outfit in ivory and soft linen",
         "background": "A calm sunlit minimal lifestyle interior with cream linen and greenery",
         "instruction": "Replace the background with a calm sunlit minimalist lifestyle interior, cream linen, pale wood and greenery with gentle natural lighting."
+    },
+    "velvet-gala": {
+        "name": "Velvet Gala",
+        "scene": "executive",
+        "outfit": "Burgundy velvet evening jacket or gown with fine gold accessories",
+        "background": "Grand theatre foyer with crimson velvet drapes and warm chandeliers",
+        "instruction": "Restyle the suitable environment to Grand theatre foyer with crimson velvet drapes and warm chandeliers. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "paris-chic": {
+        "name": "Paris Chic",
+        "scene": "executive",
+        "outfit": "Cream tweed jacket with charcoal tailored separates and discreet accessories",
+        "background": "A bright Parisian atelier with ornate mouldings and cool daylight",
+        "instruction": "Restyle the suitable environment to A bright Parisian atelier with ornate mouldings and cool daylight. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "rose-quartz": {
+        "name": "Rose Quartz",
+        "scene": "executive",
+        "outfit": "Dusty rose silk blouse or tailored rose silk top with delicate jewelry",
+        "background": "Rose-pink marble beauty studio with frosted glass and a floral accent",
+        "instruction": "Restyle the suitable environment to Rose-pink marble beauty studio with frosted glass and a floral accent. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Preserve original cosmetics, skin texture, product labels and demonstration details."
+    },
+    "urban-denim": {
+        "name": "Urban Denim",
+        "scene": "rooftop",
+        "outfit": "Indigo denim jacket layered over a crisp white top with dark jeans",
+        "background": "An urban arts district with painted brick and warm street lamps",
+        "instruction": "Restyle the suitable environment to An urban arts district with painted brick and warm street lamps. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "coastal-escape": {
+        "name": "Coastal Escape",
+        "scene": "rooftop",
+        "outfit": "Sky-blue linen resort set with light woven accessories",
+        "background": "Sunlit Mediterranean coastal terrace overlooking turquoise sea",
+        "instruction": "Restyle the suitable environment to Sunlit Mediterranean coastal terrace overlooking turquoise sea. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "clean-tech": {
+        "name": "Clean Tech",
+        "scene": "executive",
+        "outfit": "Slate-gray technical overshirt with minimal black detailing",
+        "background": "A sleek technology demo studio with matte graphite surfaces and blue light accents",
+        "instruction": "Restyle the suitable environment to A sleek technology demo studio with matte graphite surfaces and blue light accents. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Preserve all original product dimensions, brand packaging, readable labels, hand interactions and demonstrations."
+    },
+    "garden-brunch": {
+        "name": "Garden Brunch",
+        "scene": "luxury_cafe",
+        "outfit": "Pastel green cotton outfit with subtle botanical detailing",
+        "background": "A sunlit garden restaurant with flowers, glass and lush foliage",
+        "instruction": "Restyle the suitable environment to A sunlit garden restaurant with flowers, glass and lush foliage. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Preserve original food, beverages, serving objects and interactions."
+    },
+    "glass-penthouse": {
+        "name": "Glass Penthouse",
+        "scene": "executive",
+        "outfit": "Sleek navy tailored suit or coordinated blazer outfit",
+        "background": "An elegant fictional high-rise penthouse studio set with floor-to-ceiling glass and city views",
+        "instruction": "Restyle the suitable environment to An elegant fictional high-rise penthouse studio set with floor-to-ceiling glass and city views. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Use a fictional or staged presenter set only; if the source depicts a real property, preserve its actual architectural details and layout rather than misrepresenting the listing."
+    },
+    "pop-studio": {
+        "name": "Pop Studio",
+        "scene": "rooftop",
+        "outfit": "Color-block coral and cobalt bomber or coordinated fashion jacket",
+        "background": "A modern pop-art creator studio with geometric colored panels",
+        "instruction": "Restyle the suitable environment to A modern pop-art creator studio with geometric colored panels. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "morning-linen": {
+        "name": "Morning Linen",
+        "scene": "luxury_cafe",
+        "outfit": "Soft oatmeal linen shirt with relaxed neutral trousers",
+        "background": "A cozy morning apartment with warm light, airy curtains and pale wood",
+        "instruction": "Restyle the suitable environment to A cozy morning apartment with warm light, airy curtains and pale wood. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "midnight-luxe": {
+        "name": "Midnight Luxe",
+        "scene": "executive",
+        "outfit": "Midnight navy satin tuxedo or evening ensemble with silver accessories",
+        "background": "An upscale rooftop lounge with blue velvet, silver light and city bokeh",
+        "instruction": "Restyle the suitable environment to An upscale rooftop lounge with blue velvet, silver light and city bokeh. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "monochrome-muse": {
+        "name": "Monochrome Muse",
+        "scene": "executive",
+        "outfit": "Sculptural black-and-white high-fashion tailoring with clean silhouettes",
+        "background": "A monochrome photography studio with dramatic architectural shadows",
+        "instruction": "Restyle the suitable environment to A monochrome photography studio with dramatic architectural shadows. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "golden-glow": {
+        "name": "Golden Glow",
+        "scene": "executive",
+        "outfit": "Champagne silk top with subtle gold-thread accents",
+        "background": "A warm honey-toned skincare studio with golden backlight and neutral travertine",
+        "instruction": "Restyle the suitable environment to A warm honey-toned skincare studio with golden backlight and neutral travertine. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Preserve original cosmetics, skin texture, product labels and demonstration details."
+    },
+    "retro-weekend": {
+        "name": "Retro Weekend",
+        "scene": "rooftop",
+        "outfit": "Vintage mustard knit polo or sweater with wide-leg brown trousers",
+        "background": "A stylish 1970s-inspired living room with earthy upholstery and analog details",
+        "instruction": "Restyle the suitable environment to A stylish 1970s-inspired living room with earthy upholstery and analog details. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "alpine-retreat": {
+        "name": "Alpine Retreat",
+        "scene": "rooftop",
+        "outfit": "Forest-green insulated outdoor jacket with cream knit layers",
+        "background": "A mountain lodge terrace overlooking snow-dusted alpine peaks",
+        "instruction": "Restyle the suitable environment to A mountain lodge terrace overlooking snow-dusted alpine peaks. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "artisan-story": {
+        "name": "Artisan Story",
+        "scene": "executive",
+        "outfit": "Olive cotton workwear overshirt with textured natural apron where appropriate",
+        "background": "An artisan studio with wood benches, craft tools and warm ambient light",
+        "instruction": "Restyle the suitable environment to An artisan studio with wood benches, craft tools and warm ambient light. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Preserve all original product dimensions, brand packaging, readable labels, hand interactions and demonstrations."
+    },
+    "noir-dining": {
+        "name": "Noir Dining",
+        "scene": "luxury_cafe",
+        "outfit": "Deep plum formal dinner outfit with refined accessories",
+        "background": "A candlelit fine dining restaurant with dark wood and intimate lighting",
+        "instruction": "Restyle the suitable environment to A candlelit fine dining restaurant with dark wood and intimate lighting. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Preserve original food, beverages, serving objects and interactions."
+    },
+    "marble-residence": {
+        "name": "Marble Residence",
+        "scene": "executive",
+        "outfit": "Camel double-breasted blazer or tailored camel ensemble",
+        "background": "A fictional elegant residence showroom with white marble and warm bronze accents",
+        "instruction": "Restyle the suitable environment to A fictional elegant residence showroom with white marble and warm bronze accents. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Use a fictional or staged presenter set only; if the source depicts a real property, preserve its actual architectural details and layout rather than misrepresenting the listing."
+    },
+    "neon-night": {
+        "name": "Neon Night",
+        "scene": "rooftop",
+        "outfit": "Electric violet streetwear with reflective silver detailing",
+        "background": "A futuristic neon creator set with magenta and blue practical lights",
+        "instruction": "Restyle the suitable environment to A futuristic neon creator set with magenta and blue practical lights. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "rainy-day": {
+        "name": "Rainy Day",
+        "scene": "luxury_cafe",
+        "outfit": "Heather-gray cable-knit sweater with a dark wool scarf",
+        "background": "A peaceful interior next to a rain-streaked window and soft muted light",
+        "instruction": "Restyle the suitable environment to A peaceful interior next to a rain-streaked window and soft muted light. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "emerald-palace": {
+        "name": "Emerald Palace",
+        "scene": "executive",
+        "outfit": "Emerald velvet formal ensemble with understated antique gold trim",
+        "background": "A grand art deco salon with emerald stone accents and brass fixtures",
+        "instruction": "Restyle the suitable environment to A grand art deco salon with emerald stone accents and brass fixtures. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "desert-couture": {
+        "name": "Desert Couture",
+        "scene": "executive",
+        "outfit": "Flowing sand-colored couture outfit with sculptural layered fabric",
+        "background": "A minimalist desert fashion set with sculpted dunes and sculptural sandstone",
+        "instruction": "Restyle the suitable environment to A minimalist desert fashion set with sculpted dunes and sculptural sandstone. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "botanical-spa": {
+        "name": "Botanical Spa",
+        "scene": "executive",
+        "outfit": "Sage-green wrap-style cotton or linen outfit with natural texture",
+        "background": "A serene spa studio with bamboo, green leaves and soft stone",
+        "instruction": "Restyle the suitable environment to A serene spa studio with bamboo, green leaves and soft stone. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Preserve original cosmetics, skin texture, product labels and demonstration details."
+    },
+    "sport-luxe": {
+        "name": "Sport Luxe",
+        "scene": "rooftop",
+        "outfit": "Graphite athletic zip jacket with white piping and coordinated joggers",
+        "background": "A clean premium fitness studio with expansive glass and soft daylight",
+        "instruction": "Restyle the suitable environment to A clean premium fitness studio with expansive glass and soft daylight. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "tropical-retreat": {
+        "name": "Tropical Retreat",
+        "scene": "rooftop",
+        "outfit": "Teal and tropical-print resort wear with a modest lightweight layer",
+        "background": "A lush tropical resort terrace with palms and bright filtered daylight",
+        "instruction": "Restyle the suitable environment to A lush tropical resort terrace with palms and bright filtered daylight. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "studio-unbox": {
+        "name": "Studio Unbox",
+        "scene": "executive",
+        "outfit": "Crisp cobalt button-down or smart cobalt top with clean tailored fit",
+        "background": "A bright modern unboxing studio with a simple neutral presentation table",
+        "instruction": "Restyle the suitable environment to A bright modern unboxing studio with a simple neutral presentation table. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Preserve all original product dimensions, brand packaging, readable labels, hand interactions and demonstrations."
+    },
+    "tea-lounge": {
+        "name": "Tea Lounge",
+        "scene": "luxury_cafe",
+        "outfit": "Dusty lavender silk or crisp fine-knit outfit with subtle accessories",
+        "background": "A softly lit luxury tea lounge with floral porcelain decor and pastel upholstery",
+        "instruction": "Restyle the suitable environment to A softly lit luxury tea lounge with floral porcelain decor and pastel upholstery. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Preserve original food, beverages, serving objects and interactions."
+    },
+    "urban-loft": {
+        "name": "Urban Loft",
+        "scene": "executive",
+        "outfit": "Charcoal relaxed-cut blazer with polished dark separates",
+        "background": "A fictional industrial loft presentation set with exposed brick, glass and modern furniture",
+        "instruction": "Restyle the suitable environment to A fictional industrial loft presentation set with exposed brick, glass and modern furniture. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Use a fictional or staged presenter set only; if the source depicts a real property, preserve its actual architectural details and layout rather than misrepresenting the listing."
+    },
+    "cherry-pop": {
+        "name": "Cherry Pop",
+        "scene": "rooftop",
+        "outfit": "Cherry-red varsity jacket with cream contrast trim",
+        "background": "A playful contemporary creator set with red and cream graphic accents",
+        "instruction": "Restyle the suitable environment to A playful contemporary creator set with red and cream graphic accents. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "bookish-hours": {
+        "name": "Bookish Hours",
+        "scene": "luxury_cafe",
+        "outfit": "Chestnut corduroy jacket over ivory knitwear",
+        "background": "A cozy library reading nook with warm shelves and a vintage lamp",
+        "instruction": "Restyle the suitable environment to A cozy library reading nook with warm shelves and a vintage lamp. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "starlight-affair": {
+        "name": "Starlight Affair",
+        "scene": "executive",
+        "outfit": "Silver-gray sequined or metallic-textured formal outfit with a refined cut",
+        "background": "A glamorous celestial-inspired ballroom with soft starlike practical lights",
+        "instruction": "Restyle the suitable environment to A glamorous celestial-inspired ballroom with soft starlike practical lights. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "tokyo-tailored": {
+        "name": "Tokyo Tailored",
+        "scene": "executive",
+        "outfit": "Structured charcoal and moss-green layered Japanese-inspired contemporary tailoring",
+        "background": "A minimalist modern Japanese-style gallery with wood screens and concrete",
+        "instruction": "Restyle the suitable environment to A minimalist modern Japanese-style gallery with wood screens and concrete. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "ice-crystal": {
+        "name": "Ice Crystal",
+        "scene": "executive",
+        "outfit": "Ice-blue satin or polished pale blue tailored top with crystal-like jewelry",
+        "background": "A pristine cool-toned beauty set with frosted glass and soft silver light",
+        "instruction": "Restyle the suitable environment to A pristine cool-toned beauty set with frosted glass and soft silver light. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Preserve original cosmetics, skin texture, product labels and demonstration details."
+    },
+    "sandstone-street": {
+        "name": "Sandstone Street",
+        "scene": "rooftop",
+        "outfit": "Terracotta utility jacket with beige relaxed trousers",
+        "background": "A contemporary warm-toned market street with sandstone facades",
+        "instruction": "Restyle the suitable environment to A contemporary warm-toned market street with sandstone facades. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "city-postcard": {
+        "name": "City Postcard",
+        "scene": "rooftop",
+        "outfit": "Smart burgundy travel coat layered over cream basics",
+        "background": "An elegant European-inspired boulevard with historic architecture and soft afternoon light",
+        "instruction": "Restyle the suitable environment to An elegant European-inspired boulevard with historic architecture and soft afternoon light. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "black-label": {
+        "name": "Black Label",
+        "scene": "executive",
+        "outfit": "Charcoal mock-neck top with a sharp black tailored jacket",
+        "background": "A dark premium product studio with a black stone display surface and controlled edge lighting",
+        "instruction": "Restyle the suitable environment to A dark premium product studio with a black stone display surface and controlled edge lighting. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Preserve all original product dimensions, brand packaging, readable labels, hand interactions and demonstrations."
+    },
+    "sunset-terrace": {
+        "name": "Sunset Terrace",
+        "scene": "luxury_cafe",
+        "outfit": "Coral linen dinner outfit with subtle woven details",
+        "background": "A luxury outdoor restaurant terrace with warm sunset light and a leafy skyline",
+        "instruction": "Restyle the suitable environment to A luxury outdoor restaurant terrace with warm sunset light and a leafy skyline. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Preserve original food, beverages, serving objects and interactions."
+    },
+    "garden-villa": {
+        "name": "Garden Villa",
+        "scene": "executive",
+        "outfit": "Cream tailored blazer and light olive coordinated outfit",
+        "background": "A fictional villa showcase set with airy living room, garden-facing glass and mature greenery",
+        "instruction": "Restyle the suitable environment to A fictional villa showcase set with airy living room, garden-facing glass and mature greenery. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces. Use a fictional or staged presenter set only; if the source depicts a real property, preserve its actual architectural details and layout rather than misrepresenting the listing."
+    },
+    "electric-sport": {
+        "name": "Electric Sport",
+        "scene": "rooftop",
+        "outfit": "Citrus-yellow and black performance windbreaker with coordinated sportswear",
+        "background": "A dynamic creator sports set with graphic track lines and bright accent lights",
+        "instruction": "Restyle the suitable environment to A dynamic creator sports set with graphic track lines and bright accent lights. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
+    },
+    "quiet-evening": {
+        "name": "Quiet Evening",
+        "scene": "luxury_cafe",
+        "outfit": "Deep blue soft cashmere cardigan with a charcoal base",
+        "background": "A calm evening interior with a warm floor lamp and blue dusk through the window",
+        "instruction": "Restyle the suitable environment to A calm evening interior with a warm floor lamp and blue dusk through the window. Keep lighting realistic, stable across frames and consistent with original camera movement and action surfaces."
     }
 }
 

@@ -20,24 +20,65 @@ import java.util.List;
 @UnstableApi
 final class SmartTemplates {
  static final class Theme {
-  final String id,name,category,description,title,subtitle;
-  final int style,primary,secondary,look;final float intensity;
-  Theme(String id,String name,String category,String description,String title,String subtitle,int style,int primary,int secondary,int look,float intensity){
-   this.id=id;this.name=name;this.category=category;this.description=description;this.title=title;this.subtitle=subtitle;this.style=style;this.primary=primary;this.secondary=secondary;this.look=look;this.intensity=intensity;
+  final String id,name,category,description,title,subtitle,outfit,background;
+  final int style,primary,secondary,look,previewIndex,variant;final float intensity;
+  Theme(String id,String name,String category,String description,String title,String subtitle,int style,int primary,int secondary,int look,float intensity,int previewIndex,int variant,String outfit,String background){
+   this.id=id;this.name=name;this.category=category;this.description=description;this.title=title;this.subtitle=subtitle;this.style=style;this.primary=primary;this.secondary=secondary;this.look=look;this.intensity=intensity;this.previewIndex=previewIndex;this.variant=variant;this.outfit=outfit;this.background=background;
   }
  }
  static final Theme[] CATALOG={
-  new Theme("royal-reveal","Royal Reveal","Luxury","Gold dust, sweeping light and an elegant frame","ROYAL REVEAL","A moment worth remembering",0,0xffe5c68c,0xffad7841,8,.83f),
-  new Theme("runway-editorial","Runway Editorial","Fashion","Sliding editorial panels and fashion typography","THE EDIT","Style in motion",1,0xfff5f0e5,0xffda5c57,3,.78f),
-  new Theme("pearl-beauty","Pearl Beauty","Beauty","Luminous arcs and soft floating highlights","BEAUTY IN FOCUS","Glow naturally",2,0xfff4d4df,0xffd1a2e6,1,.75f),
-  new Theme("city-rush","City Rush","Lifestyle","Diagonal streaks and energetic street graphics","CITY RUSH","A day in motion",3,0xff65e2ef,0xfffcba67,6,.85f),
-  new Theme("horizon-stories","Horizon Stories","Travel","Panoramic title reveal and animated location marker","THE JOURNEY","A new perspective",4,0xffd5e9f6,0xffe6ac63,6,.70f),
-  new Theme("signature-product","Signature Product","Brand","Product orbit graphics and a focused logo-style reveal","SIGNATURE","Discover the details",5,0xffe7c28f,0xff7acbd5,4,.72f),
-  new Theme("cafe-moments","Café Moments","Hospitality","Warm doodle strokes, stamps and a casual title","CAFÉ MOMENTS","A little pause",6,0xffffd8a6,0xffbc825d,2,.80f),
-  new Theme("property-reveal","Property Reveal","Real estate","Architectural line animation and premium lower thirds","THE ADDRESS","Designed for living",7,0xffe8d6b0,0xff98b2c2,1,.68f),
-  new Theme("creator-pulse","Creator Pulse","Reels","Bouncing graphic rhythm and animated colour accents","CREATOR PULSE","Make it your own",8,0xfff6a4f5,0xff8be5e5,6,.95f),
-  new Theme("minimal-story","Minimal Story","Storytelling","Clean floating titles and an understated progress line","A DAY IN MY LIFE","Little moments, big memories",9,0xfff8f5ec,0xffa4d4c2,7,.60f)
+  new Theme("royal-reveal","Royal Reveal","Luxury","Gold dust, sweeping light and an elegant frame","ROYAL REVEAL","A moment worth remembering",0,0xffe5c68c,0xffad7841,8,.83f,0,0,"Tailored black-and-gold evening wear, elegant understated jewelry","An opulent warm chandelier hotel ballroom with dark marble and gold details"),
+  new Theme("runway-editorial","Runway Editorial","Fashion","Sliding editorial panels and fashion typography","THE EDIT","Style in motion",1,0xfff5f0e5,0xffda5c57,3,.78f,1,0,"Sophisticated neutral high-fashion tailored outfit","A refined minimalist editorial fashion studio with neutral set and soft studio lights"),
+  new Theme("pearl-beauty","Pearl Beauty","Beauty","Luminous arcs and soft floating highlights","BEAUTY IN FOCUS","Glow naturally",2,0xfff4d4df,0xffd1a2e6,1,.75f,2,0,"Refined pearl ivory or blush satin clothing, naturally styled","A luminous luxury beauty studio with rose tones, pearl accents and soft daylight"),
+  new Theme("city-rush","City Rush","Lifestyle","Diagonal streaks and energetic street graphics","CITY RUSH","A day in motion",3,0xff65e2ef,0xfffcba67,6,.85f,3,0,"Contemporary streetwear, sleek dark layers and subtle teal detail","A modern city street at blue hour with cyan and warm amber lighting"),
+  new Theme("horizon-stories","Horizon Stories","Travel","Panoramic title reveal and animated location marker","THE JOURNEY","A new perspective",4,0xffd5e9f6,0xffe6ac63,6,.70f,4,0,"Elegant breathable travel wear in warm sand and linen tones","A scenic desert mountain overlook at golden hour"),
+  new Theme("signature-product","Signature Product","Brand","Product orbit graphics and a focused logo-style reveal","SIGNATURE","Discover the details",5,0xffe7c28f,0xff7acbd5,4,.72f,5,0,"Polished neutral brand-presenter attire with understated premium styling","A high-end product studio with warm stone, dramatic diffused light and clean surfaces"),
+  new Theme("cafe-moments","Café Moments","Hospitality","Warm doodle strokes, stamps and a casual title","CAFÉ MOMENTS","A little pause",6,0xffffd8a6,0xffbc825d,2,.80f,6,0,"Warm cream and caramel casual-chic outfit","A cozy luxury café with soft window daylight and warm décor"),
+  new Theme("property-reveal","Property Reveal","Real estate","Architectural line animation and premium lower thirds","THE ADDRESS","Designed for living",7,0xffe8d6b0,0xff98b2c2,1,.68f,7,0,"Premium professional tailored attire in neutral tones","An elegant modern luxury interior with architectural glass and neutral finishes"),
+  new Theme("creator-pulse","Creator Pulse","Reels","Bouncing graphic rhythm and animated colour accents","CREATOR PULSE","Make it your own",8,0xfff6a4f5,0xff8be5e5,6,.95f,8,0,"Bold modern creator streetwear with playful lavender and teal accents","A vibrant contemporary creator studio or urban rooftop with colorful accent lighting"),
+  new Theme("minimal-story","Minimal Story","Storytelling","Clean floating titles and an understated progress line","A DAY IN MY LIFE","Little moments, big memories",9,0xfff8f5ec,0xffa4d4c2,7,.60f,9,0,"Clean minimal neutral everyday outfit in ivory and soft linen","A calm sunlit minimal lifestyle interior with cream linen and greenery"),
+  new Theme("velvet-gala","Velvet Gala","Luxury","Cinematic gold trails","VELVET GALA","An evening of elegance",0,0xffd4af65,0xff823d49,8,0.88f,10,1,"Burgundy velvet evening jacket or gown with fine gold accessories","Grand theatre foyer with crimson velvet drapes and warm chandeliers"),
+  new Theme("paris-chic","Paris Chic","Fashion","Editorial panels and fine stitching","PARIS CHIC","Effortless refinement",1,0xffe8d9bc,0xff4c4950,3,0.72f,11,1,"Cream tweed jacket with charcoal tailored separates and discreet accessories","A bright Parisian atelier with ornate mouldings and cool daylight"),
+  new Theme("rose-quartz","Rose Quartz","Beauty","Pink orbit shimmer","ROSE QUARTZ","Soft radiance",2,0xffeec5cb,0xffb89fc9,1,0.76f,12,1,"Dusty rose silk blouse or tailored rose silk top with delicate jewelry","Rose-pink marble beauty studio with frosted glass and a floral accent"),
+  new Theme("urban-denim","Urban Denim","Lifestyle","Diagonal kinetic strokes","URBAN DENIM","Everyday attitude",3,0xff9cc9ed,0xffe9d1a2,6,0.84f,13,1,"Indigo denim jacket layered over a crisp white top with dark jeans","An urban arts district with painted brick and warm street lamps"),
+  new Theme("coastal-escape","Coastal Escape","Travel","Horizon lines and travel dots","COASTAL ESCAPE","A breath of sea air",4,0xff75d7d8,0xffffe3ad,6,0.74f,14,1,"Sky-blue linen resort set with light woven accessories","Sunlit Mediterranean coastal terrace overlooking turquoise sea"),
+  new Theme("clean-tech","Clean Tech","Brand","Precision rings and scan lines","CLEAN TECH","Made for tomorrow",5,0xff80d3ed,0xffd4e3eb,4,0.77f,15,1,"Slate-gray technical overshirt with minimal black detailing","A sleek technology demo studio with matte graphite surfaces and blue light accents"),
+  new Theme("garden-brunch","Garden Brunch","Hospitality","Botanical flourishes","GARDEN BRUNCH","Fresh little moments",6,0xffcce7a5,0xffebd6a9,2,0.72f,16,1,"Pastel green cotton outfit with subtle botanical detailing","A sunlit garden restaurant with flowers, glass and lush foliage"),
+  new Theme("glass-penthouse","Glass Penthouse","Real estate","Architectural corner sweep","GLASS PENTHOUSE","Above the ordinary",7,0xffbce3f2,0xffe6d4ac,1,0.79f,17,1,"Sleek navy tailored suit or coordinated blazer outfit","An elegant fictional high-rise penthouse studio set with floor-to-ceiling glass and city views"),
+  new Theme("pop-studio","Pop Studio","Reels","Pulsing graphic capsules","POP STUDIO","Make it bold",8,0xffff8079,0xff86b2fa,6,0.95f,18,1,"Color-block coral and cobalt bomber or coordinated fashion jacket","A modern pop-art creator studio with geometric colored panels"),
+  new Theme("morning-linen","Morning Linen","Storytelling","Quiet progress lines","MORNING LINEN","A slow beginning",9,0xfff1e0c1,0xffa9c4b8,7,0.62f,19,1,"Soft oatmeal linen shirt with relaxed neutral trousers","A cozy morning apartment with warm light, airy curtains and pale wood"),
+  new Theme("midnight-luxe","Midnight Luxe","Luxury","Silver glints and crescent trails","MIDNIGHT LUXE","After dark",0,0xffd6e5fa,0xff687aa6,8,0.85f,20,2,"Midnight navy satin tuxedo or evening ensemble with silver accessories","An upscale rooftop lounge with blue velvet, silver light and city bokeh"),
+  new Theme("monochrome-muse","Monochrome Muse","Fashion","Bold monochrome graphic slabs","MONOCHROME MUSE","Pure form",1,0xfff5f5f5,0xffa6a6a6,3,0.80f,21,2,"Sculptural black-and-white high-fashion tailoring with clean silhouettes","A monochrome photography studio with dramatic architectural shadows"),
+  new Theme("golden-glow","Golden Glow","Beauty","Warm luminous halo","GOLDEN GLOW","Radiance within",2,0xfff2cb79,0xfff4e6c6,1,0.77f,22,2,"Champagne silk top with subtle gold-thread accents","A warm honey-toned skincare studio with golden backlight and neutral travertine"),
+  new Theme("retro-weekend","Retro Weekend","Lifestyle","Vintage diagonal accents","RETRO WEEKEND","In good company",3,0xfff7ca75,0xffb9846e,6,0.73f,23,2,"Vintage mustard knit polo or sweater with wide-leg brown trousers","A stylish 1970s-inspired living room with earthy upholstery and analog details"),
+  new Theme("alpine-retreat","Alpine Retreat","Travel","Mountain contour trails","ALPINE RETREAT","Higher horizons",4,0xffcce8db,0xffa4c1e6,6,0.70f,24,2,"Forest-green insulated outdoor jacket with cream knit layers","A mountain lodge terrace overlooking snow-dusted alpine peaks"),
+  new Theme("artisan-story","Artisan Story","Brand","Handcrafted orbit details","ARTISAN STORY","Crafted with care",5,0xffdac6a5,0xffa4b8a2,4,0.70f,25,2,"Olive cotton workwear overshirt with textured natural apron where appropriate","An artisan studio with wood benches, craft tools and warm ambient light"),
+  new Theme("noir-dining","Noir Dining","Hospitality","Warm line art and candle glints","NOIR DINING","An evening to savour",6,0xffe5b98d,0xffb88ba8,2,0.73f,26,2,"Deep plum formal dinner outfit with refined accessories","A candlelit fine dining restaurant with dark wood and intimate lighting"),
+  new Theme("marble-residence","Marble Residence","Real estate","Bronze architectural lines","MARBLE RESIDENCE","A finer way to live",7,0xffe2c29c,0xfff1e7d7,1,0.66f,27,2,"Camel double-breasted blazer or tailored camel ensemble","A fictional elegant residence showroom with white marble and warm bronze accents"),
+  new Theme("neon-night","Neon Night","Reels","Fast edge pulses","NEON NIGHT","Own the night",8,0xffe58bff,0xff70e9fc,6,0.94f,28,2,"Electric violet streetwear with reflective silver detailing","A futuristic neon creator set with magenta and blue practical lights"),
+  new Theme("rainy-day","Rainy Day","Storytelling","Delicate rain motifs","RAINY DAY","A moment to breathe",9,0xffd1d9e7,0xff8aa1b5,7,0.59f,29,2,"Heather-gray cable-knit sweater with a dark wool scarf","A peaceful interior next to a rain-streaked window and soft muted light"),
+  new Theme("emerald-palace","Emerald Palace","Luxury","Emerald jewel trails","EMERALD PALACE","Timeless glamour",0,0xffb6e3bf,0xffdbaf65,8,0.84f,30,3,"Emerald velvet formal ensemble with understated antique gold trim","A grand art deco salon with emerald stone accents and brass fixtures"),
+  new Theme("desert-couture","Desert Couture","Fashion","Sandstone editorial lines","DESERT COUTURE","Sculpted by light",1,0xffe3b78b,0xfff7e7d2,3,0.78f,31,3,"Flowing sand-colored couture outfit with sculptural layered fabric","A minimalist desert fashion set with sculpted dunes and sculptural sandstone"),
+  new Theme("botanical-spa","Botanical Spa","Beauty","Soft botanical arcs","BOTANICAL SPA","Naturally refreshed",2,0xffc4e0af,0xffe0e7c8,1,0.69f,32,3,"Sage-green wrap-style cotton or linen outfit with natural texture","A serene spa studio with bamboo, green leaves and soft stone"),
+  new Theme("sport-luxe","Sport Luxe","Lifestyle","Swift track lanes","SPORT LUXE","Move your way",3,0xffe8f1eb,0xff9ed4a6,6,0.91f,33,3,"Graphite athletic zip jacket with white piping and coordinated joggers","A clean premium fitness studio with expansive glass and soft daylight"),
+  new Theme("tropical-retreat","Tropical Retreat","Travel","Palm-inspired route accents","TROPICAL RETREAT","Go somewhere green",4,0xff80d8aa,0xfff5d898,6,0.80f,34,3,"Teal and tropical-print resort wear with a modest lightweight layer","A lush tropical resort terrace with palms and bright filtered daylight"),
+  new Theme("studio-unbox","Studio Unbox","Brand","Unboxing highlight arcs","STUDIO UNBOX","The little details",5,0xff91b6fa,0xfff7f5ee,4,0.76f,35,3,"Crisp cobalt button-down or smart cobalt top with clean tailored fit","A bright modern unboxing studio with a simple neutral presentation table"),
+  new Theme("tea-lounge","Tea Lounge","Hospitality","Soft steam ribbons","TEA LOUNGE","A refined pause",6,0xffd7c7ee,0xfff6d9bf,2,0.69f,36,3,"Dusty lavender silk or crisp fine-knit outfit with subtle accessories","A softly lit luxury tea lounge with floral porcelain decor and pastel upholstery"),
+  new Theme("urban-loft","Urban Loft","Real estate","Industrial frame lines","URBAN LOFT","Space with character",7,0xffaebac5,0xffca9b7e,1,0.75f,37,3,"Charcoal relaxed-cut blazer with polished dark separates","A fictional industrial loft presentation set with exposed brick, glass and modern furniture"),
+  new Theme("cherry-pop","Cherry Pop","Reels","Cherry rhythm and waves","CHERRY POP","Bright and bold",8,0xffff6779,0xffffe9d5,6,0.96f,38,3,"Cherry-red varsity jacket with cream contrast trim","A playful contemporary creator set with red and cream graphic accents"),
+  new Theme("bookish-hours","Bookish Hours","Storytelling","Fine page-turn accents","BOOKISH HOURS","Between the pages",9,0xffe4cba8,0xffbc9a84,7,0.64f,39,3,"Chestnut corduroy jacket over ivory knitwear","A cozy library reading nook with warm shelves and a vintage lamp"),
+  new Theme("starlight-affair","Starlight Affair","Luxury","Starlit orbit and glints","STARLIGHT AFFAIR","Shine after sunset",0,0xffd9e6f4,0xffaf91c5,8,0.89f,40,4,"Silver-gray sequined or metallic-textured formal outfit with a refined cut","A glamorous celestial-inspired ballroom with soft starlike practical lights"),
+  new Theme("tokyo-tailored","Tokyo Tailored","Fashion","Clean panel choreography","TOKYO TAILORED","Precision in motion",1,0xffc5d4bd,0xffa5a3a6,3,0.78f,41,4,"Structured charcoal and moss-green layered Japanese-inspired contemporary tailoring","A minimalist modern Japanese-style gallery with wood screens and concrete"),
+  new Theme("ice-crystal","Ice Crystal","Beauty","Crystal sparkle and arcs","ICE CRYSTAL","Fresh luminosity",2,0xffc8e9fa,0xffe7edff,1,0.75f,42,4,"Ice-blue satin or polished pale blue tailored top with crystal-like jewelry","A pristine cool-toned beauty set with frosted glass and soft silver light"),
+  new Theme("sandstone-street","Sandstone Street","Lifestyle","Earth-tone kinetic strokes","SANDSTONE STREET","Find your rhythm",3,0xffe2a178,0xfff8d5a8,6,0.86f,43,4,"Terracotta utility jacket with beige relaxed trousers","A contemporary warm-toned market street with sandstone facades"),
+  new Theme("city-postcard","City Postcard","Travel","Postcard route sweep","CITY POSTCARD","Memories in motion",4,0xffe8d4b2,0xffbb9bc4,6,0.71f,44,4,"Smart burgundy travel coat layered over cream basics","An elegant European-inspired boulevard with historic architecture and soft afternoon light"),
+  new Theme("black-label","Black Label","Brand","Dark premium orbit","BLACK LABEL","Designed to stand out",5,0xffded8be,0xff8fa6b6,4,0.79f,45,4,"Charcoal mock-neck top with a sharp black tailored jacket","A dark premium product studio with a black stone display surface and controlled edge lighting"),
+  new Theme("sunset-terrace","Sunset Terrace","Hospitality","Sunset curves and light strokes","SUNSET TERRACE","Meet at golden hour",6,0xfff5b18a,0xffffd9ac,2,0.78f,46,4,"Coral linen dinner outfit with subtle woven details","A luxury outdoor restaurant terrace with warm sunset light and a leafy skyline"),
+  new Theme("garden-villa","Garden Villa","Real estate","Refined architectural curves","GARDEN VILLA","Inside meets outside",7,0xffd4e4bc,0xffdfc2a0,1,0.72f,47,4,"Cream tailored blazer and light olive coordinated outfit","A fictional villa showcase set with airy living room, garden-facing glass and mature greenery"),
+  new Theme("electric-sport","Electric Sport","Reels","Rapid graphic beats","ELECTRIC SPORT","Energy on repeat",8,0xfff5ee6c,0xff9be1f6,6,0.96f,48,4,"Citrus-yellow and black performance windbreaker with coordinated sportswear","A dynamic creator sports set with graphic track lines and bright accent lights"),
+  new Theme("quiet-evening","Quiet Evening","Storytelling","Soft evening timeline","QUIET EVENING","End the day gently",9,0xffdfd9c7,0xff8eabc7,7,0.61f,49,4,"Deep blue soft cashmere cardigan with a charcoal base","A calm evening interior with a warm floor lamp and blue dusk through the window")
  };
+ static final String[] CATEGORIES={"Luxury","Fashion","Beauty","Lifestyle","Travel","Brand","Hospitality","Real estate","Reels","Storytelling"};
  static Theme find(String id){if(id!=null)for(Theme t:CATALOG)if(t.id.equals(id))return t;return null;}
  private static float clamp(float x){return Math.max(0,Math.min(1,x));}
  private static float ease(float x){x=clamp(x);return x*x*(3-2*x);}
@@ -48,9 +89,10 @@ final class SmartTemplates {
  private static float phase(long t,long duration){return clamp(t/(float)Math.max(1,duration));}
  private static float time(long t){return Math.max(0,t)/1000000f;}
  private static float entry(float seconds,float delay){return out((seconds-delay)/.72f);}
- private static float cycle(Theme theme){return theme.style==3||theme.style==8?4.8f:6f;}
+ private static final float[] VARIANT_CYCLE={0,.35f,-.45f,.75f,-.18f};
+ private static float cycle(Theme theme){return theme.variant==0?(theme.style==3||theme.style==8?4.8f:6f):((theme.style==3||theme.style==8?4.8f:6f)+VARIANT_CYCLE[theme.variant]);}
  private static float beat(Theme theme,float seconds){return Math.max(0,seconds)%cycle(theme);}
- private static float motionZoom(Theme theme,float seconds){float p=beat(theme,seconds)/cycle(theme);float wave=.5f-.5f*cos(p*6.2831853f);float strength=theme.style==9?.035f:theme.style==3||theme.style==8?.145f:theme.style==2?.085f:.10f;return 1.025f+strength*wave;}
+ private static float motionZoom(Theme theme,float seconds){float p=beat(theme,seconds)/cycle(theme);float wave=.5f-.5f*cos(p*6.2831853f);float strength=theme.style==9?.035f:theme.style==3||theme.style==8?.145f:theme.style==2?.085f:.10f;return 1.025f+strength*(theme.variant==0?1f: .80f+theme.variant*.10f)*wave;}
  private static final Typeface SERIF=Typeface.create("serif",Typeface.BOLD);
  private static final Typeface SANS=Typeface.create("sans-serif-medium",Typeface.BOLD);
  private static final Typeface LIGHT=Typeface.create("sans-serif",Typeface.NORMAL);
@@ -164,6 +206,30 @@ final class SmartTemplates {
     float len=84*in;line(canvas,p,alpha(theme.primary,.72f*visible),2,cx-len,y-85,cx+len,y-85);face=LIGHT;align=Paint.Align.CENTER;tx=cx;titleSize=Math.min(61,w*.075f);break;
    }
   }
+  // Four new accent choreographies, combined with each of the ten original motion families.
+  if(theme.variant!=0){
+   float v=visible,prog=beat/length,edge=34;
+   int c1=alpha(theme.primary,.78f*v),c2=alpha(theme.secondary,.64f*v);
+   if(theme.variant==1){
+    float a=(75+45*sin(t*.9f))*in;
+    for(int k=0;k<4;k++){float xx=k%2==0?edge:w-edge,yy=k<2?edge:h-edge,dx=k%2==0?1:-1,dy=k<2?1:-1;
+     line(canvas,p,c1,2.5f,xx,yy,xx+dx*a,yy);line(canvas,p,c2,2.5f,xx,yy,xx,yy+dy*a);
+     Path diamond=new Path();float x=xx+dx*(a+14),j=8+3*sin(t*2+k);diamond.moveTo(x,yy-j);diamond.lineTo(x+j,yy);diamond.lineTo(x,yy+j);diamond.lineTo(x-j,yy);diamond.close();p.setColor(c2);p.setStyle(Paint.Style.FILL);canvas.drawPath(diamond,p);}
+   }else if(theme.variant==2){
+    for(int k=0;k<3;k++){float rr=36+22*k,xx=w-edge-12,yy=h*.24f;
+     arc(canvas,p,k%2==0?c1:c2,2.2f,new RectF(xx-rr,yy-rr,xx+rr,yy+rr),t*(45+6*k)+k*62,110);}
+    line(canvas,p,c1,3,edge,h*.17f,edge,h*.17f+h*.22f*ease(prog));
+   }else if(theme.variant==3){
+    for(int k=0;k<5;k++){float yy=h*(.12f+.10f*k),a=70+34*sin(t*2.4f+k);
+     line(canvas,p,k%2==0?c1:c2,3,edge,yy,edge+a*in,yy-22*in);
+     circle(canvas,p,c2,w-edge-8,yy+12*sin(t+k),2.8f+2*in);}
+   }else{
+    float rr=72+25*sin(t*1.4f);
+    arc(canvas,p,c1,2,new RectF(edge-rr,h*.22f-rr,edge+rr,h*.22f+rr),t*28,150);
+    arc(canvas,p,c2,2,new RectF(w-edge-rr,h*.59f-rr,w-edge+rr,h*.59f+rr),-t*31,160);
+    line(canvas,p,c1,2.5f,edge,h-edge,edge+(w-2*edge)*prog,h-edge);
+   }
+  }
   text(canvas,p,title,face,titleColor,titleSize,max,tx,y,align);
   text(canvas,p,subtitle,LIGHT,subColor,subSize,max,tx,y+55+(1-subIn)*18,align);
   canvas.restore();
@@ -193,20 +259,24 @@ final class SmartTemplates {
   });
   list.add(new OverlayEffect(Collections.singletonList(new AnimatedOverlay(theme,title,subtitle,length))));return list;
  }
- // The ten original sample photographs are packaged locally as a 5-column, 2-row atlas.
- private static Bitmap demoAtlas;
- private static synchronized Bitmap demoAtlas(Context context){
-  if(demoAtlas!=null&&!demoAtlas.isRecycled())return demoAtlas;
-  try(java.io.InputStream stream=context.getAssets().open("smart_template_demos.jpg")){demoAtlas=BitmapFactory.decodeStream(stream);}
+ // Five local 5-column, 2-row photographic atlases, one distinct portrait for every theme.
+ private static final Bitmap[] demoAtlases=new Bitmap[5];
+ private static final boolean[] attemptedAtlas=new boolean[5];
+ private static synchronized Bitmap demoAtlas(Context context,Theme theme){
+  int index=theme==null?0:Math.max(0,Math.min(4,theme.previewIndex/10));
+  if(attemptedAtlas[index])return demoAtlases[index];
+  attemptedAtlas[index]=true;
+  String filename=index==0?"smart_template_demos.jpg":"smart_template_demos_"+index+".jpg";
+  try(java.io.InputStream stream=context.getAssets().open(filename)){demoAtlases[index]=BitmapFactory.decodeStream(stream);}
   catch(Exception error){android.util.Log.w("ProLensTemplates","Demo photography not available",error);}
-  return demoAtlas;
+  return demoAtlases[index];
  }
  /** Real portrait sample photography with actual time-based template graphics. No network or upload. */
  static final class Preview extends View {
   private Theme theme;private final boolean animate;private Bitmap source,atlas;private boolean reelAspect;private long start=SystemClock.uptimeMillis();
   private final Paint p=paint();private final Rect crop=new Rect();private final Rect visibleRect=new Rect();
-  Preview(Context context,Theme theme,boolean animate){super(context);this.theme=theme;this.animate=animate;atlas=demoAtlas(context);setContentDescription(theme==null?"Template preview":theme.name+" motion preview");}
-  void setTheme(Theme value){theme=value;start=SystemClock.uptimeMillis();setContentDescription(value.name+" motion preview");invalidate();}
+  Preview(Context context,Theme theme,boolean animate){super(context);this.theme=theme;this.animate=animate;atlas=demoAtlas(context,theme);setContentDescription(theme==null?"Template preview":theme.name+" motion preview");}
+  void setTheme(Theme value){theme=value;atlas=demoAtlas(getContext(),value);start=SystemClock.uptimeMillis();setContentDescription(value.name+" motion preview");invalidate();}
   void setSource(Bitmap b){source=b;invalidate();}
   void setReelAspect(boolean enabled){reelAspect=enabled;requestLayout();invalidate();}
   @Override protected void onMeasure(int wSpec,int hSpec){
@@ -222,7 +292,7 @@ final class SmartTemplates {
    }
    if(bitmap==source){crop.set(0,0,bitmap.getWidth(),bitmap.getHeight());}
    else{
-    int index=Math.max(0,Math.min(9,theme.style)),col=index%5,row=index/5,bw=bitmap.getWidth(),bh=bitmap.getHeight();
+    int index=theme.previewIndex%10,col=index%5,row=index/5,bw=bitmap.getWidth(),bh=bitmap.getHeight();
     // Stay inside the cell boundaries, avoiding even a one-pixel seam from a neighbouring image.
     crop.set(Math.round(col*bw/5f)+2,Math.round(row*bh/2f)+2,Math.round((col+1)*bw/5f)-2,Math.round((row+1)*bh/2f)-2);
    }
@@ -239,8 +309,8 @@ final class SmartTemplates {
    if(w<=0||h<=0)return;
    // Never stretch a portrait template into a square. Letterbox the preview only when its host is constrained.
    c.save();c.translate((vw-w)/2f,(vh-h)/2f);c.clipRect(0,0,w,h);
-   long t=animate?((SystemClock.uptimeMillis()-start)%6000)*1000:1750000;
-   photo(c,w,h,t);SmartTemplates.draw(c,w,h,theme,theme.title,theme.subtitle,t,6000000);c.restore();
+   long t=animate?((SystemClock.uptimeMillis()-start)%(long)(cycle(theme)*1000))*1000:1750000;
+   photo(c,w,h,t);SmartTemplates.draw(c,w,h,theme,theme.title,theme.subtitle,t,(long)(cycle(theme)*1000000));c.restore();
    // Animate just the visible cards. Off-screen items do not consume a continuous draw loop.
    if(animate&&isShown()&&hasWindowFocus()&&getLocalVisibleRect(visibleRect))postInvalidateDelayed(50);
   }

@@ -80,7 +80,7 @@ public final class VideoEditActivity extends ComponentActivity {
  private Uri source;private int duration,startMs,endMs,look=0,ratio=0,rotation=0,position=2,fade=0,shortSide=1080;
  private float intensity=1,brightness=0,contrast=0,saturation=0,speed=1,volume=1;
  private String caption="";
- private SmartTemplates.Theme theme;private String themeTitle="",themeSubtitle="";
+ private SmartTemplates.Theme theme;private String themeTitle="",themeSubtitle="",templateCategory="";
  private boolean hasAudio,dragging,exporting,copying,destroyed;
  private boolean previewPaused,foreground,rawFallback,previewFailed,chooseOnResume,pickerLaunched,restoreAfterSavedPlayback;
  private final Runnable liveRefresh=()->applyPreview();
@@ -233,18 +233,22 @@ public final class VideoEditActivity extends ComponentActivity {
   }
  }
  private void selectTheme(SmartTemplates.Theme selected,boolean preview){
-  theme=selected;themeTitle=selected.title;themeSubtitle=selected.subtitle;look=selected.look;intensity=selected.intensity;ratio=1;
+  theme=selected;templateCategory=selected.category;themeTitle=selected.title;themeSubtitle=selected.subtitle;look=selected.look;intensity=selected.intensity;ratio=1;
   if(preview&&player!=null){previewPaused=false;applyPreview();seekAbsolute(startMs);if(foreground)player.play();if(fallbackGraphics!=null)fallbackGraphics.invalidate();}
  }
  private void templateCards(){
   panel.addView(label(theme==null?"Choose an animated theme":theme.name+" · "+theme.category,16,GOLD));
   if(theme!=null)panel.addView(label(theme.description,12,MUTED));
+  if(templateCategory.isEmpty())templateCategory=theme==null?SmartTemplates.CATEGORIES[0]:theme.category;
+  int selectedCategory=java.util.Arrays.asList(SmartTemplates.CATEGORIES).indexOf(templateCategory);if(selectedCategory<0)selectedCategory=0;
+  choices("Theme collection · Motion only",SmartTemplates.CATEGORIES,selectedCategory,i->{templateCategory=SmartTemplates.CATEGORIES[i];renderPanel("Templates");});
   HorizontalScrollView strip=new HorizontalScrollView(this);strip.setHorizontalScrollBarEnabled(false);LinearLayout row=row();Bitmap example=null;if(frames!=null)for(Bitmap b:frames)if(b!=null){example=b;break;}
   for(SmartTemplates.Theme item:SmartTemplates.CATALOG){
+   if(!item.category.equals(templateCategory))continue;
    boolean active=theme!=null&&theme.id.equals(item.id);LinearLayout card=column();card.setPadding(dp(4),dp(4),dp(4),dp(4));card.setBackground(shape(active?0xff352e22:PANEL,active?GOLD:0xff383a42));SmartTemplates.Preview preview=new SmartTemplates.Preview(this,item,false);preview.setSource(example);preview.setReelAspect(true);card.addView(preview,new LinearLayout.LayoutParams(-1,-2));TextView name=label(item.name,11,FG);name.setGravity(Gravity.CENTER);card.addView(name);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(106),-2);lp.rightMargin=dp(7);row.addView(card,lp);card.setFocusable(true);card.setContentDescription("Apply "+item.name);card.setOnClickListener(view->{if(exporting)return;selectTheme(item,true);renderPanel("Templates");});
   }
   strip.addView(row);panel.addView(strip);
-  if(theme==null){panel.addView(label("Select a theme to apply motion graphics, title animation, reel framing and a colour look. Press Play to preview your video.",12,MUTED));return;}
+  if(theme==null){panel.addView(label("Select a free motion theme to apply animated graphics, title and colour look. For AI outfit and background changes, open Smart Templates from ProLens Studio.",12,MUTED));return;}
   EditText headline=new EditText(this),sub=new EditText(this);headline.setTextColor(FG);headline.setHintTextColor(MUTED);headline.setHint("Your title");headline.setSingleLine(true);headline.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});headline.setText(themeTitle);panel.addView(headline);
   sub.setTextColor(FG);sub.setHintTextColor(MUTED);sub.setHint("Creator name, brand or subtitle");sub.setSingleLine(true);sub.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(90)});sub.setText(themeSubtitle);panel.addView(sub);
   headline.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){themeTitle=s.toString();}public void afterTextChanged(Editable e){}});
