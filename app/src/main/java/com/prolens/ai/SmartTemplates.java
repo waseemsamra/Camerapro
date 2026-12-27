@@ -48,6 +48,9 @@ final class SmartTemplates {
  private static float phase(long t,long duration){return clamp(t/(float)Math.max(1,duration));}
  private static float time(long t){return Math.max(0,t)/1000000f;}
  private static float entry(float seconds,float delay){return out((seconds-delay)/.72f);}
+ private static float cycle(Theme theme){return theme.style==3||theme.style==8?4.8f:6f;}
+ private static float beat(Theme theme,float seconds){return Math.max(0,seconds)%cycle(theme);}
+ private static float motionZoom(Theme theme,float seconds){float p=beat(theme,seconds)/cycle(theme);float wave=.5f-.5f*cos(p*6.2831853f);float strength=theme.style==9?.035f:theme.style==3||theme.style==8?.145f:theme.style==2?.085f:.10f;return 1.025f+strength*wave;}
  private static final Typeface SERIF=Typeface.create("serif",Typeface.BOLD);
  private static final Typeface SANS=Typeface.create("sans-serif-medium",Typeface.BOLD);
  private static final Typeface LIGHT=Typeface.create("sans-serif",Typeface.NORMAL);
@@ -72,41 +75,51 @@ final class SmartTemplates {
   if(width<=0||height<=0||theme==null)return;Paint p=paint();canvas.save();
   float unit=Math.min(width,height)/1000f;float w=width/unit,h=height/unit,cx=w/2,cy=h/2,m=52;
   canvas.scale(unit,unit);
-  float t=time(timeUs),u=phase(timeUs,durationUs),in=entry(t,.08f),labelIn=entry(t,.18f),subIn=entry(t,.65f),end=durationUs>2200000?clamp((durationUs-timeUs)/550000f):1;
-  float visible=Math.min(1,in)*Math.max(.35f,end);
+  float t=time(timeUs),beat=beat(theme,t),length=cycle(theme),u=phase(timeUs,durationUs),in=entry(beat,.02f),labelIn=entry(beat,.12f),subIn=entry(beat,.42f);
+  float clipEnd=durationUs>2200000&&timeUs<=durationUs?clamp((durationUs-timeUs)/420000f):1;
+  float end=Math.min(clipEnd,clamp((length-beat)/.62f));float visible=Math.min(1,in)*Math.max(.30f,end);
   // Subtle top and lower gradients ensure readable titles without covering the subject.
-  gradient(canvas,p,0,0,w,h*.22f,alpha(Color.BLACK,.37f*visible),false);
-  gradient(canvas,p,0,h*.55f,w,h,alpha(Color.BLACK,.68f*visible),true);
-  float y=h*.76f+40*(1-labelIn),titleSize=Math.min(72,w*.080f),subSize=Math.min(29,w*.033f),max=w-2*m;
+  gradient(canvas,p,0,0,w,h*.18f,alpha(Color.BLACK,.23f*visible),false);
+  gradient(canvas,p,0,h*.59f,w,h,alpha(Color.BLACK,.53f*visible),true);
+  float y=h*.79f+64*(1-labelIn),titleSize=Math.min(86,w*.095f),subSize=Math.min(36,w*.041f),max=w-2*m;
+  // Short, repeated light/colour sweeps visibly introduce each chapter without replacing footage.
+  float sweep=out(beat/1.05f),flash=sin(clamp(beat/1.05f)*(float)Math.PI);
+  if(beat<1.05f&&flash>0){float bx=-w*.48f+w*1.9f*sweep;p.setAlpha(255);p.setShader(new LinearGradient(bx-w*.36f,0,bx+w*.36f,h,new int[]{0,alpha(theme.primary,(theme.style==9?.08f:theme.style==3||theme.style==8?.33f:.22f)*flash),0},null,Shader.TileMode.CLAMP));canvas.drawRect(0,0,w,h,p);p.setShader(null);}
   Typeface face=SANS;Paint.Align align=Paint.Align.LEFT;float tx=m;
   int titleColor=alpha(Color.WHITE,labelIn*end),subColor=alpha(theme.primary,subIn*end);
   switch(theme.style){
    case 0:{
     // Royal: corner ornaments, drifting gold motes and a narrow diagonal highlight.
-    float edge=38,arm=145*in;
+    float edge=38,arm=(145+32*sin(t*.9f))*in;
     for(int i=0;i<4;i++){float x=(i%2==0)?edge:w-edge,yy=i<2?edge:h-edge;float dx=i%2==0?1:-1,dy=i<2?1:-1;line(canvas,p,alpha(theme.primary,.85f*visible),3,x,yy,x+dx*arm,yy);line(canvas,p,alpha(theme.primary,.85f*visible),3,x,yy,x,yy+dy*arm);}
-    for(int i=0;i<32;i++){float seed=(i*73%101)/101f;float x=((i*149)%997)/997f*w;float yy=(h+(i*113)%1000*h/1000f-t*(18+seed*32))%h;if(yy<0)yy+=h;float fade=.16f+.34f*(.5f+.5f*sin(t*2+i));if(x<w*.21f||x>w*.79f)circle(canvas,p,alpha(theme.primary,fade*visible),x+10*sin(t+i),yy,1.3f+seed*3);}
+    for(int i=0;i<32;i++){float seed=(i*73%101)/101f;float x=((i*149)%997)/997f*w;float yy=(h+(i*113)%1000*h/1000f-t*(18+seed*32))%h;if(yy<0)yy+=h;float fade=.24f+.48f*(.5f+.5f*sin(t*2+i));if(x<w*.23f||x>w*.77f)circle(canvas,p,alpha(theme.primary,fade*visible),x+16*sin(t+i),yy,3+seed*7);}
     float sx=-w*.35f+w*1.7f*((t*.13f)%1);p.setShader(new LinearGradient(sx-100,0,sx+100,h,new int[]{0,alpha(theme.primary,.14f*visible),0},null,Shader.TileMode.CLAMP));canvas.drawRect(0,0,w,h,p);p.setShader(null);
     face=SERIF;align=Paint.Align.CENTER;tx=cx;line(canvas,p,alpha(theme.primary,.9f*labelIn),2,cx-150*labelIn,y+25,cx+150*labelIn,y+25);break;
    }
    case 1:{
     // Editorial: cream/slate panel motions, vertical masthead accents, red micro-rule.
     float panel=115*in;fill(canvas,p,alpha(Color.BLACK,.72f*visible),0,0,panel,h);fill(canvas,p,alpha(theme.primary,.92f*visible),panel-9,h*.12f,panel+2,h*.58f);
-    float k=entry(t,.28f);fill(canvas,p,alpha(theme.secondary,.9f*k),m,h*.70f,m+max*.36f*k,h*.70f+9);
+    float k=entry(beat,.28f);fill(canvas,p,alpha(theme.secondary,.9f*k),m,h*.70f,m+max*.36f*k,h*.70f+9);
     canvas.save();canvas.translate(45,h*.57f);canvas.rotate(-90);text(canvas,p,"EDITORIAL",CONDENSED,alpha(theme.primary,.76f*visible),25,h*.35f,0,0,Paint.Align.LEFT);canvas.restore();
     outline(canvas,p,alpha(theme.primary,.45f*visible),2,new RectF(panel+18,48,w-37,h*.66f),0);
     tx=m+panel*.65f;max=w-tx-m;face=CONDENSED;titleSize=Math.min(82,max*.135f);break;
    }
    case 2:{
-    // Beauty: gentle glass arcs and floating pearlescent dots around the edges.
-    for(int i=0;i<7;i++){float r=90+i*26;float x=(i%2==0?m:w-m)+24*sin(t*.68f+i);float yy=h*(.13f+.09f*i)+25*cos(t*.75f+i);arc(canvas,p,alpha(i%2==0?theme.primary:theme.secondary,.24f*visible),2.5f,new RectF(x-r,yy-r,x+r,yy+r),t*18+i*44,112);}
-    for(int i=0;i<22;i++){float x=((i*53)%98)/98f*w;float yy=h*((i*43%98)/98f);if(x<w*.15f||x>w*.85f)circle(canvas,p,alpha(theme.primary,.18f*(.6f+.4f*sin(t+i))*visible),x+8*sin(t+i),yy+18*cos(t*.7f+i),3+i%4);}
-    float r=w*.25f;p.setShader(new RadialGradient(w*.1f,h*.16f,r,new int[]{alpha(theme.primary,.21f*visible),0},null,Shader.TileMode.CLAMP));canvas.drawCircle(w*.1f,h*.16f,r,p);p.setShader(null);
-    face=SERIF;align=Paint.Align.CENTER;tx=cx;arc(canvas,p,alpha(theme.primary,.83f*subIn),3,new RectF(cx-132,y+18,cx+132,y+38),0,180);break;
+    // Pearl beauty: luminous flowing arcs, pearlescent floating particles and a moving soft light reveal.
+    for(int i=0;i<6;i++){float r=135+i*35;float x=(i%2==0?w*.045f:w*.955f)+42*sin(t*.9f+i);float yy=h*(.12f+.12f*i)+45*cos(t*.76f+i);
+     arc(canvas,p,alpha(i%2==0?theme.primary:theme.secondary,.54f*visible),5.5f,new RectF(x-r,yy-r,x+r,yy+r),t*36+i*50,146);
+     arc(canvas,p,alpha(Color.WHITE,.28f*visible),2,new RectF(x-r-12,yy-r-12,x+r+12,yy+r+12),t*36+i*50+18,118);
+    }
+    for(int i=0;i<25;i++){float seed=(i*47%101)/101f;float x=(i%2==0?w*.035f:w*.965f)+(i%2==0?1:-1)*w*.15f*seed;float yy=(h+((i*113)%1000)/1000f*h-t*(29+seed*49))%h;if(yy<0)yy+=h;float glow=(.40f+.46f*(.5f+.5f*sin(t*2.6f+i)))*visible;
+     circle(canvas,p,alpha(theme.secondary,.18f*glow),x+14*sin(t*1.1f+i),yy,10+seed*17);circle(canvas,p,alpha(theme.primary,glow),x+14*sin(t*1.1f+i),yy,3+seed*8);
+    }
+    float r=w*.42f,lightX=w*(.15f+.70f*ease(beat/length)),lightY=h*.18f;p.setAlpha(255);p.setShader(new RadialGradient(lightX,lightY,r,new int[]{alpha(theme.primary,.27f*visible),alpha(theme.secondary,.13f*visible),0},null,Shader.TileMode.CLAMP));canvas.drawCircle(lightX,lightY,r,p);p.setShader(null);
+    face=SERIF;align=Paint.Align.CENTER;tx=cx;y=h*.78f+58*(1-labelIn);float lineWidth=180*labelIn;line(canvas,p,alpha(theme.primary,.9f*labelIn*end),4,cx-lineWidth,y+26,cx+lineWidth,y+26);
+    for(int i=0;i<3;i++)circle(canvas,p,alpha(theme.primary,.85f*labelIn*end),cx+(i-1)*22,y-105,4+2*sin(t*3+i));break;
    }
    case 3:{
     // City: animated diagonal accent lanes, high-energy edge flashes.
-    for(int i=0;i<9;i++){float q=((t*.22f+i*.18f)%1);float x=-w*.3f+q*w*1.6f;float yy=i%2==0?h*.12f:h*.63f;line(canvas,p,alpha(i%2==0?theme.primary:theme.secondary,.16f*visible),4+i%3,x,yy,x+160,yy-118);}
+    for(int i=0;i<9;i++){float q=((t*.22f+i*.18f)%1);float x=-w*.3f+q*w*1.6f;float yy=i%2==0?h*.12f:h*.63f;line(canvas,p,alpha(i%2==0?theme.primary:theme.secondary,.38f*visible),6+i%3,x,yy,x+160,yy-118);}
     Path path=new Path();path.moveTo(0,h*.71f);path.lineTo(w*.82f*in,h*.65f);path.lineTo(w*.68f*in,h*.70f);path.lineTo(0,h*.76f);path.close();p.setStyle(Paint.Style.FILL);p.setColor(alpha(theme.primary,.63f*visible));canvas.drawPath(path,p);
     fill(canvas,p,alpha(theme.secondary,.82f*labelIn),m,y+22,m+140*labelIn,y+29);face=CONDENSED;titleSize=Math.min(78,w*.09f);break;
    }
@@ -175,8 +188,7 @@ final class SmartTemplates {
   final long length=Math.max(1,durationUs);
   // Animated zoom/pan always keeps the frame covered (no offscreen transparent edges).
   list.add((MatrixTransformation)stamp->{
-   float t=time(stamp),u=phase(stamp,length),base=theme.style==9?.035f:theme.style==3||theme.style==8?.10f:.065f;
-   float zoom=1.025f+base*ease(u)+((theme.style==3||theme.style==8)?(.012f+.012f*sin(t*5)):0);
+   float t=time(stamp),zoom=motionZoom(theme,t);
    float pan=(zoom-1)*.43f;Matrix matrix=new Matrix();matrix.setScale(zoom,zoom);matrix.postTranslate(pan*sin(t*.55f+theme.style),pan*.75f*cos(t*.45f+theme.style));return matrix;
   });
   list.add(new OverlayEffect(Collections.singletonList(new AnimatedOverlay(theme,title,subtitle,length))));return list;
@@ -214,8 +226,7 @@ final class SmartTemplates {
     // Stay inside the cell boundaries, avoiding even a one-pixel seam from a neighbouring image.
     crop.set(Math.round(col*bw/5f)+2,Math.round(row*bh/2f)+2,Math.round((col+1)*bw/5f)-2,Math.round((row+1)*bh/2f)-2);
    }
-   float sec=time(t),u=phase(t,6000000),base=theme.style==9?.035f:theme.style==3||theme.style==8?.10f:.065f;
-   float zoom=1.025f+base*ease(u)+((theme.style==3||theme.style==8)?(.012f+.012f*sin(sec*5)):0);
+   float sec=time(t),zoom=motionZoom(theme,sec);
    float scale=Math.max(w/(float)crop.width(),h/(float)crop.height())*zoom,sw=crop.width()*scale,sh=crop.height()*scale;
    float dx=(sw-w)*.25f*sin(sec*.55f+theme.style),dy=(sh-h)*.25f*cos(sec*.45f+theme.style);
    p.setShader(null);p.setAlpha(255);p.setColor(Color.WHITE);

@@ -85,7 +85,7 @@ public final class VideoEditActivity extends ComponentActivity {
  private boolean previewPaused,foreground,rawFallback,previewFailed,chooseOnResume,pickerLaunched,restoreAfterSavedPlayback;
  private final Runnable liveRefresh=()->applyPreview();
  private Bitmap[] frames;private ExoPlayer player;private PlayerView playerView;
- private LinearLayout root,panel,tabs,filmstrip;private TextView status,time;private SeekBar timeline;private Button play,save,share,retry;
+ private LinearLayout root,panel,tabs,filmstrip;private TextView status,time;private SeekBar timeline;private Button play,save,share,retry,fullButton;private View fallbackGraphics,filmRow,tabRow,controlArea;private boolean fullPreview;private FrameLayout previewFrame;
  private Transformer transformer;private ProgressDialog progress;private File tempFile;
  private final ArrayList<Uri> outputs=new ArrayList<>();private final ArrayDeque<int[]> ranges=new ArrayDeque<>();
  private int totalExports,exportIndex;private boolean shareAfterExport;
@@ -122,21 +122,38 @@ public final class VideoEditActivity extends ComponentActivity {
  private static void recycle(Bitmap[] images){if(images!=null)for(Bitmap b:images)if(b!=null&&!b.isRecycled())b.recycle();}
  private String clock(long ms){long s=Math.max(0,ms)/1000;return String.format(Locale.US,"%02d:%02d.%01d",s/60,s%60,(Math.max(0,ms)%1000)/100);}
  private void build(){
-  root=column();root.setPadding(dp(12),dp(8),dp(12),dp(8));LinearLayout header=row();Button back=button("‹",false,this::finish);back.setContentDescription("Back to studio");header.addView(back,new LinearLayout.LayoutParams(dp(48),-2));TextView title=label("Video editor",20,GOLD);title.setTypeface(Typeface.DEFAULT_BOLD);title.setPadding(dp(10),0,0,0);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));Button reset=button("Reset",false,this::reset);header.addView(reset);root.addView(header);
-  playerView=new PlayerView(this);playerView.setUseController(false);playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);playerView.setKeepContentOnPlayerReset(false);playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);playerView.setBackgroundColor(Color.BLACK);LinearLayout.LayoutParams previewLp=new LinearLayout.LayoutParams(-1,0,1.1f);previewLp.topMargin=dp(8);root.addView(playerView,previewLp);
+  root=column();root.setPadding(dp(12),dp(8),dp(12),dp(8));LinearLayout header=row();Button back=button("‹",false,()->{if(fullPreview)toggleFullPreview();else finish();});back.setContentDescription("Back to studio");header.addView(back,new LinearLayout.LayoutParams(dp(48),-2));TextView title=label("Video editor",20,GOLD);title.setTypeface(Typeface.DEFAULT_BOLD);title.setPadding(dp(8),0,0,0);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));fullButton=button("Full",false,this::toggleFullPreview);fullButton.setContentDescription("Open full-screen video preview");header.addView(fullButton,new LinearLayout.LayoutParams(dp(56),-2));Button reset=button("Reset",false,this::reset);header.addView(reset,new LinearLayout.LayoutParams(dp(66),-2));root.addView(header);
+  playerView=new PlayerView(this);playerView.setUseController(false);playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);playerView.setKeepContentOnPlayerReset(false);playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);playerView.setBackgroundColor(Color.BLACK);previewFrame=new FrameLayout(this);previewFrame.setBackgroundColor(Color.BLACK);previewFrame.addView(playerView,new FrameLayout.LayoutParams(-1,-1));fallbackGraphics=new TemplateGraphicsView();fallbackGraphics.setClickable(false);fallbackGraphics.setFocusable(false);fallbackGraphics.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);previewFrame.addView(fallbackGraphics,new FrameLayout.LayoutParams(-1,-1));LinearLayout.LayoutParams previewLp=new LinearLayout.LayoutParams(-1,0,1.55f);previewLp.topMargin=dp(8);root.addView(previewFrame,previewLp);
   status=label("Local editing · Original preserved",12,MUTED);root.addView(status);
   LinearLayout transport=row();play=button("Play",true,this::togglePreview);transport.addView(play,new LinearLayout.LayoutParams(dp(84),-2));retry=button("Retry",false,this::retryPreview);retry.setVisibility(View.GONE);transport.addView(retry,new LinearLayout.LayoutParams(-2,-2));time=label(clock(0)+" / "+clock(duration),12,FG);time.setGravity(Gravity.END);transport.addView(time,new LinearLayout.LayoutParams(0,-2,1));root.addView(transport);
-  HorizontalScrollView film=new HorizontalScrollView(this);film.setHorizontalScrollBarEnabled(false);filmstrip=row();filmstrip.setBackground(shape(PANEL,0xff34363c));for(int i=0;i<frames.length;i++){final int f=i;ImageView thumb=new ImageView(this);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);thumb.setImageBitmap(frames[i]);thumb.setBackgroundColor(PANEL);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(64),dp(48));p.setMargins(dp(1),dp(1),dp(1),dp(1));filmstrip.addView(thumb,p);thumb.setContentDescription("Seek to "+clock((long)duration*i/(frames.length-1)));thumb.setOnClickListener(v->{if(player!=null&&!exporting)seekAbsolute((int)((long)duration*f/(frames.length-1)));});}film.addView(filmstrip);root.addView(film);
+  HorizontalScrollView film=new HorizontalScrollView(this);film.setHorizontalScrollBarEnabled(false);filmstrip=row();filmstrip.setBackground(shape(PANEL,0xff34363c));for(int i=0;i<frames.length;i++){final int f=i;ImageView thumb=new ImageView(this);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);thumb.setImageBitmap(frames[i]);thumb.setBackgroundColor(PANEL);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(64),dp(48));p.setMargins(dp(1),dp(1),dp(1),dp(1));filmstrip.addView(thumb,p);thumb.setContentDescription("Seek to "+clock((long)duration*i/(frames.length-1)));thumb.setOnClickListener(v->{if(player!=null&&!exporting)seekAbsolute((int)((long)duration*f/(frames.length-1)));});}film.addView(filmstrip);root.addView(film);filmRow=film;
   timeline=new SeekBar(this);timeline.setMax(duration);timeline.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD));timeline.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));root.addView(timeline,new LinearLayout.LayoutParams(-1,-2));
   timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onStartTrackingTouch(SeekBar s){dragging=true;}public void onProgressChanged(SeekBar s,int p,boolean user){if(user){time.setText(clock(p)+" / "+clock(endMs));}}public void onStopTrackingTouch(SeekBar s){dragging=false;seekAbsolute(s.getProgress());}});
-  HorizontalScrollView tabScroll=new HorizontalScrollView(this);tabScroll.setHorizontalScrollBarEnabled(false);tabs=row();String[] names={"Templates","Trim","Filters","Canvas","Text","Audio","Effects","Export"};for(String t:names){Button b=button(t,false,()->renderPanel(t));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(0,dp(3),dp(6),dp(3));tabs.addView(b,p);}tabScroll.addView(tabs);root.addView(tabScroll);
-  ScrollView controls=new ScrollView(this);controls.setFillViewport(true);panel=column();panel.setPadding(dp(6),dp(4),dp(6),dp(8));controls.addView(panel,new ScrollView.LayoutParams(-1,-2));root.addView(controls,new LinearLayout.LayoutParams(-1,0,1.05f));
+  HorizontalScrollView tabScroll=new HorizontalScrollView(this);tabScroll.setHorizontalScrollBarEnabled(false);tabs=row();String[] names={"Templates","Trim","Filters","Canvas","Text","Audio","Effects","Export"};for(String t:names){Button b=button(t,false,()->renderPanel(t));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.setMargins(0,dp(3),dp(6),dp(3));tabs.addView(b,p);}tabScroll.addView(tabs);root.addView(tabScroll);tabRow=tabScroll;
+  ScrollView controls=new ScrollView(this);controls.setFillViewport(true);panel=column();panel.setPadding(dp(6),dp(4),dp(6),dp(8));controls.addView(panel,new ScrollView.LayoutParams(-1,-2));root.addView(controls,new LinearLayout.LayoutParams(-1,0,.92f));controlArea=controls;
   LinearLayout exportRow=row();save=button("Save video",true,()->beginExport(false,false,0));share=button("Share video",false,()->beginExport(true,false,0));weighted(exportRow,save);weighted(exportRow,share);root.addView(exportRow);StudioSafeArea.show(this,root,BG);
   createPreviewPlayer();
   playerView.setOnClickListener(view->togglePreview());
   rebuildPreview(0);renderPanel(theme==null?"Trim":"Templates");main.post(tick);
  }
- private void seekAbsolute(int absolute){if(player==null)return;int target=Math.max(startMs,Math.min(endMs-1,absolute));player.seekTo(target-startMs);timeline.setProgress(target);}
+ private void toggleFullPreview(){
+  if(exporting||previewFrame==null)return;fullPreview=!fullPreview;int visibility=fullPreview?View.GONE:View.VISIBLE;for(View v:new View[]{filmRow,timeline,tabRow,controlArea})if(v!=null)v.setVisibility(visibility);fullButton.setText(fullPreview?"Edit":"Full");fullButton.setContentDescription(fullPreview?"Return to video editor":"Open full-screen video preview");previewFrame.requestLayout();if(fallbackGraphics!=null)fallbackGraphics.invalidate();
+ }
+ /** Draw the selected template on top of original playback if the device's live GPU effect path fails. */
+ private final class TemplateGraphicsView extends View {
+  private final int[] parentAt=new int[2],videoAt=new int[2];
+  TemplateGraphicsView(){super(VideoEditActivity.this);setWillNotDraw(false);}
+  @Override protected void onDraw(android.graphics.Canvas canvas){
+   super.onDraw(canvas);ExoPlayer p=player;if(!rawFallback||theme==null||p==null||exporting||previewFailed||p.getPlaybackState()!=Player.STATE_READY)return;
+   int w=getWidth(),h=getHeight();if(w<1||h<1)return;
+   int videoW=p.getVideoSize().width,videoH=p.getVideoSize().height;if(videoW<1||videoH<1)return;
+   float ratio=videoW*p.getVideoSize().pixelWidthHeightRatio/(float)videoH;int drawW=Math.min(w,Math.max(1,Math.round(h*ratio))),drawH=Math.min(h,Math.max(1,Math.round(drawW/ratio)));int x=(w-drawW)/2,y=(h-drawH)/2;
+   View surface=playerView.getVideoSurfaceView();if(surface!=null&&surface.getWidth()>0&&surface.getHeight()>0){getLocationInWindow(parentAt);surface.getLocationInWindow(videoAt);int left=videoAt[0]-parentAt[0],top=videoAt[1]-parentAt[1];if(left>=0&&top>=0&&left+surface.getWidth()<=w+2&&top+surface.getHeight()<=h+2){x=left;y=top;drawW=surface.getWidth();drawH=surface.getHeight();}}
+   canvas.save();canvas.translate(x,y);canvas.clipRect(0,0,drawW,drawH);SmartTemplates.draw(canvas,drawW,drawH,theme,themeTitle,themeSubtitle,p.getCurrentPosition()*1000L,Math.max(1,endMs-startMs)*1000L);canvas.restore();
+   if(p.isPlaying()&&foreground&&isShown())postInvalidateDelayed(33);
+  }
+ }
+ private void seekAbsolute(int absolute){if(player==null)return;int target=Math.max(startMs,Math.min(endMs-1,absolute));player.seekTo(target-startMs);timeline.setProgress(target);if(fallbackGraphics!=null)fallbackGraphics.postInvalidateDelayed(60);}
  private void createPreviewPlayer(){
   if(player!=null){playerView.setPlayer(null);player.release();}
   final ExoPlayer current=new ExoPlayer.Builder(this).build();player=current;playerView.setPlayer(current);current.setRepeatMode(Player.REPEAT_MODE_ONE);
@@ -144,9 +161,10 @@ public final class VideoEditActivity extends ComponentActivity {
    @Override public void onPlayerError(PlaybackException e){
     if(current!=player||destroyed||exporting)return;android.util.Log.w("ProLensPreview","Playback failed: "+e.getErrorCodeName(),e);
     if(!rawFallback){int at=startMs+(int)Math.max(0,current.getCurrentPosition());rawFallback=true;previewFailed=false;main.post(()->{if(!destroyed&&!exporting&&current==player){createPreviewPlayer();rebuildPreview(at);}});}
-    else{previewFailed=true;retry.setVisibility(View.VISIBLE);status.setText("Preview error: "+e.getErrorCodeName()+" · Tap Retry");}
+    else{previewFailed=true;retry.setVisibility(View.VISIBLE);status.setText("Preview error: "+e.getErrorCodeName()+" · Tap Retry");if(fallbackGraphics!=null)fallbackGraphics.invalidate();}
    }
-   @Override public void onPlaybackStateChanged(int state){if(current!=player)return;if(state==Player.STATE_READY)updatePreviewStatus();else if(state==Player.STATE_BUFFERING&&!rawFallback)status.setText("Preparing live preview…");}
+   @Override public void onPlaybackStateChanged(int state){if(current!=player)return;if(state==Player.STATE_READY)updatePreviewStatus();else if(state==Player.STATE_BUFFERING&&!rawFallback)status.setText(theme!=null?"Applying "+theme.name+"…":"Preparing live preview…");if(fallbackGraphics!=null)fallbackGraphics.invalidate();}
+   @Override public void onVideoSizeChanged(androidx.media3.common.VideoSize size){if(current==player&&fallbackGraphics!=null)fallbackGraphics.invalidate();}
    @Override public void onIsPlayingChanged(boolean playing){if(current==player&&current.getPlaybackState()==Player.STATE_READY)updatePreviewStatus();}
   });
  }
@@ -158,10 +176,11 @@ public final class VideoEditActivity extends ComponentActivity {
  private void updatePreviewStatus(){
   if(player==null||exporting||destroyed||previewFailed)return;
   retry.setVisibility(rawFallback?View.VISIBLE:View.GONE);
-  if(rawFallback)status.setText("Original playback only · Effects preview failed · Tap Retry");
-  else status.setText(player.isPlaying()?"Live preview · Looping selected clip":"Paused preview · Tap Play");
+  if(rawFallback)status.setText(theme==null?"Original playback · Full effects unavailable · Retry":theme.name+" · Graphics preview · Full effects on Save");
+  else status.setText(theme==null?(player.isPlaying()?"Live preview · Looping selected clip":"Paused preview · Tap Play"):(theme.name+" · "+(player.isPlaying()?"Animated preview":"Paused preview")));
+  if(fallbackGraphics!=null)fallbackGraphics.invalidate();
  }
- private void retryPreview(){if(player==null||exporting)return;int at=startMs+(int)Math.max(0,player.getCurrentPosition());rawFallback=false;previewFailed=false;previewPaused=false;createPreviewPlayer();rebuildPreview(at);}
+ private void retryPreview(){if(player==null||exporting)return;int at=startMs+(int)Math.max(0,player.getCurrentPosition());rawFallback=false;previewFailed=false;previewPaused=false;if(fallbackGraphics!=null)fallbackGraphics.invalidate();createPreviewPlayer();rebuildPreview(at);}
  private void rebuildPreview(int absolute){
   if(player==null||exporting||destroyed)return;previewFailed=false;
   try{
@@ -169,9 +188,9 @@ public final class VideoEditActivity extends ComponentActivity {
    player.setMediaItem(media(startMs,endMs));player.setRepeatMode(Player.REPEAT_MODE_ONE);player.setPlaybackSpeed(speed);player.setVolume(hasAudio?volume:0);
    int target=Math.max(startMs,Math.min(endMs-1,absolute));player.seekTo(target-startMs);player.prepare();
    player.setPlayWhenReady(foreground&&!previewPaused);timeline.setProgress(target);
-   if(rawFallback){retry.setVisibility(View.VISIBLE);status.setText("Recovering original playback…");}
-   else{retry.setVisibility(View.GONE);status.setText("Preparing live preview…");}
-  }catch(Exception e){previewFailed=true;retry.setVisibility(View.VISIBLE);status.setText("Could not prepare preview · Tap Retry");android.util.Log.w("ProLensPreview","Prepare failed",e);}
+   if(rawFallback){retry.setVisibility(View.VISIBLE);status.setText(theme!=null?"Preparing compatible template graphics…":"Recovering original playback…");}
+   else{retry.setVisibility(View.GONE);status.setText(theme!=null?"Applying "+theme.name+"…":"Preparing live preview…");}if(fallbackGraphics!=null)fallbackGraphics.invalidate();
+  }catch(Exception e){android.util.Log.w("ProLensPreview","Prepare failed",e);if(!rawFallback){rawFallback=true;previewFailed=false;createPreviewPlayer();rebuildPreview(absolute);}else{previewFailed=true;retry.setVisibility(View.VISIBLE);status.setText("Could not prepare video · Tap Retry");if(fallbackGraphics!=null)fallbackGraphics.invalidate();}}
  }
  private void redrawPaused(){
   if(player==null||rawFallback||previewFailed||exporting||player.getPlaybackState()!=Player.STATE_READY)return;
@@ -180,7 +199,7 @@ public final class VideoEditActivity extends ComponentActivity {
  private void requestPreview(){main.removeCallbacks(liveRefresh);main.postDelayed(liveRefresh,100);}
  private void applyPreview(){
   main.removeCallbacks(liveRefresh);if(player==null||exporting||destroyed)return;
-  if(rawFallback||previewFailed){retryPreview();return;}
+  if(previewFailed){retryPreview();return;}if(rawFallback){player.setPlaybackSpeed(speed);player.setVolume(hasAudio?volume:0);if(!previewPaused&&foreground)player.play();updatePreviewStatus();return;}
   try{
    player.setVideoEffects(videoEffects(endMs-startMs,false,false));player.setPlaybackSpeed(speed);player.setVolume(hasAudio?volume:0);
    if(previewPaused)redrawPaused();else if(foreground)player.play();
@@ -215,7 +234,7 @@ public final class VideoEditActivity extends ComponentActivity {
  }
  private void selectTheme(SmartTemplates.Theme selected,boolean preview){
   theme=selected;themeTitle=selected.title;themeSubtitle=selected.subtitle;look=selected.look;intensity=selected.intensity;ratio=1;
-  if(preview&&player!=null){previewPaused=false;applyPreview();seekAbsolute(startMs);if(foreground)player.play();}
+  if(preview&&player!=null){previewPaused=false;applyPreview();seekAbsolute(startMs);if(foreground)player.play();if(fallbackGraphics!=null)fallbackGraphics.invalidate();}
  }
  private void templateCards(){
   panel.addView(label(theme==null?"Choose an animated theme":theme.name+" · "+theme.category,16,GOLD));
@@ -271,7 +290,7 @@ public final class VideoEditActivity extends ComponentActivity {
   return new EditedMediaItem.Builder(media(start,end)).setRemoveAudio(mute).setEffects(new Effects(audio,video)).build();
  }
  private void beginExport(boolean shareIt,boolean split,int at){
-  if(exporting||player==null)return;main.removeCallbacks(liveRefresh);previewPaused=true;exporting=true;main.removeCallbacks(tick);playerView.setPlayer(null);player.release();player=null;copying=false;outputs.clear();ranges.clear();if(split){ranges.add(new int[]{startMs,at});ranges.add(new int[]{at,endMs});}else ranges.add(new int[]{startMs,endMs});
+  if(exporting||player==null)return;main.removeCallbacks(liveRefresh);previewPaused=true;exporting=true;if(fallbackGraphics!=null)fallbackGraphics.invalidate();main.removeCallbacks(tick);playerView.setPlayer(null);player.release();player=null;copying=false;outputs.clear();ranges.clear();if(split){ranges.add(new int[]{startMs,at});ranges.add(new int[]{at,endMs});}else ranges.add(new int[]{startMs,endMs});
   totalExports=ranges.size();exportIndex=0;shareAfterExport=shareIt;save.setEnabled(false);share.setEnabled(false);progress=new ProgressDialog(this);progress.setTitle("Exporting video");progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);progress.setMax(100);progress.setMessage("Rendering on your device · Original preserved");progress.setCancelable(false);progress.setButton(ProgressDialog.BUTTON_NEGATIVE,"Cancel",(d,k)->{});progress.setOnShowListener(d->progress.getButton(ProgressDialog.BUTTON_NEGATIVE).setOnClickListener(v->{if(!copying)cancelExport();}));progress.show();exportNext();
  }
  private final Runnable exportTick=new Runnable(){@Override public void run(){if(!exporting||transformer==null||destroyed)return;ProgressHolder holder=new ProgressHolder();if(transformer.getProgress(holder)==Transformer.PROGRESS_STATE_AVAILABLE&&progress!=null)progress.setProgress((exportIndex-1)*100/totalExports+holder.progress/totalExports);main.postDelayed(this,400);}};
@@ -281,7 +300,7 @@ public final class VideoEditActivity extends ComponentActivity {
    DefaultEncoderFactory encoder=new DefaultEncoderFactory.Builder(this).setRequestedVideoEncoderSettings(new VideoEncoderSettings.Builder().setBitrate(shortSide==720?5000000:8000000).build()).build();
    transformer=new Transformer.Builder(this).setEncoderFactory(encoder).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC).addListener(new Transformer.Listener(){
     @Override public void onCompleted(Composition composition,ExportResult result){main.removeCallbacks(exportTick);transformer=null;if(!exporting||destroyed){if(tempFile!=null)tempFile.delete();return;}copyOutput(tempFile);}
-    @Override public void onError(Composition composition,ExportResult result,ExportException exception){main.removeCallbacks(exportTick);transformer=null;if(tempFile!=null)tempFile.delete();failExport("Unable to export this media or effect. Try a lower resolution or Reset.");}
+    @Override public void onError(Composition composition,ExportResult result,ExportException exception){main.removeCallbacks(exportTick);transformer=null;if(tempFile!=null)tempFile.delete();android.util.Log.w("ProLensExport","Effect render failed",exception);failExport("Unable to render this video or effect. Try 720p or a different input clip. Original preserved.");}
    }).build();progress.setMessage("Rendering "+exportIndex+" of "+totalExports);transformer.start(edit(range[0],range[1]),tempFile.getAbsolutePath());main.post(exportTick);
   }catch(Exception e){if(tempFile!=null)tempFile.delete();failExport("Unable to prepare export: "+(e.getMessage()==null?"unsupported media":e.getMessage()));}
  }
@@ -312,7 +331,7 @@ public final class VideoEditActivity extends ComponentActivity {
   exporting=false;copying=false;if(progress!=null)progress.dismiss();save.setEnabled(true);share.setEnabled(true);
   status.setText(outputs.size()+" verified MP4"+(outputs.size()==1?"":"s")+" saved in Movies/ProLensAI");
   if(shareAfterExport){restoreEditorPreview();shareOutputs();return;}
-  new AlertDialog.Builder(this).setTitle("Export complete").setMessage(outputs.size()+" edited video"+(outputs.size()==1?"":"s")+" saved and checked. Your original is unchanged.")
+  new AlertDialog.Builder(this).setTitle("Export complete").setMessage(outputs.size()+" edited video"+(outputs.size()==1?"":"s")+" saved and checked."+(theme!=null?" Template: "+theme.name+".":"")+" Your original is unchanged.")
    .setPositiveButton("Play edited video",(d,k)->previewSaved(outputs.get(0)))
    .setNeutralButton("Share",(d,k)->{restoreEditorPreview();shareOutputs();})
    .setNegativeButton("Done",(d,k)->restoreEditorPreview()).setOnCancelListener(d->restoreEditorPreview()).show();
