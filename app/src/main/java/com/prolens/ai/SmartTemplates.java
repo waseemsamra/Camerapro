@@ -181,22 +181,57 @@ final class SmartTemplates {
   });
   list.add(new OverlayEffect(Collections.singletonList(new AnimatedOverlay(theme,title,subtitle,length))));return list;
  }
- /** Animated abstract demo until real footage is selected; editor cards can use a user's frame. */
+ // The ten original sample photographs are packaged locally as a 5-column, 2-row atlas.
+ private static Bitmap demoAtlas;
+ private static synchronized Bitmap demoAtlas(Context context){
+  if(demoAtlas!=null&&!demoAtlas.isRecycled())return demoAtlas;
+  try(java.io.InputStream stream=context.getAssets().open("smart_template_demos.jpg")){demoAtlas=BitmapFactory.decodeStream(stream);}
+  catch(Exception error){android.util.Log.w("ProLensTemplates","Demo photography not available",error);}
+  return demoAtlas;
+ }
+ /** Real portrait sample photography with actual time-based template graphics. No network or upload. */
  static final class Preview extends View {
-  private Theme theme;private boolean animate;private Bitmap source;private long start=SystemClock.uptimeMillis();
-  Preview(Context context,Theme theme,boolean animate){super(context);this.theme=theme;this.animate=animate;setContentDescription(theme==null?"Template preview":theme.name+" motion preview");}
+  private Theme theme;private final boolean animate;private Bitmap source,atlas;private boolean reelAspect;private long start=SystemClock.uptimeMillis();
+  private final Paint p=paint();private final Rect crop=new Rect();private final Rect visibleRect=new Rect();
+  Preview(Context context,Theme theme,boolean animate){super(context);this.theme=theme;this.animate=animate;atlas=demoAtlas(context);setContentDescription(theme==null?"Template preview":theme.name+" motion preview");}
   void setTheme(Theme value){theme=value;start=SystemClock.uptimeMillis();setContentDescription(value.name+" motion preview");invalidate();}
   void setSource(Bitmap b){source=b;invalidate();}
-  @Override protected void onDraw(Canvas c){
-   super.onDraw(c);if(theme==null)return;int w=getWidth(),h=getHeight();if(w==0||h==0)return;Paint p=paint();
-   if(source!=null&&!source.isRecycled()){
-    float scale=Math.max(w/(float)source.getWidth(),h/(float)source.getHeight());float sw=source.getWidth()*scale,sh=source.getHeight()*scale;c.drawBitmap(source,null,new RectF((w-sw)/2,(h-sh)/2,(w+sw)/2,(h+sh)/2),p);
-   }else{
-    p.setShader(new LinearGradient(0,0,w,h,new int[]{0xff101114,alpha(theme.secondary,.7f),0xff171b22},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);
-    float tm=(SystemClock.uptimeMillis()-start)/1000f;float x=w*(.50f+.10f*sin(tm*.7f)),y=h*.41f;float r=Math.min(w,h)*.45f;p.setShader(new RadialGradient(x,y,Math.max(1,r),new int[]{alpha(theme.primary,.7f),alpha(theme.secondary,.14f),0},null,Shader.TileMode.CLAMP));c.drawCircle(x,y,r,p);p.setShader(null);
+  void setReelAspect(boolean enabled){reelAspect=enabled;requestLayout();invalidate();}
+  @Override protected void onMeasure(int wSpec,int hSpec){
+   if(!reelAspect){super.onMeasure(wSpec,hSpec);return;}
+   int width=MeasureSpec.getMode(wSpec)==MeasureSpec.UNSPECIFIED?Math.round(144*getResources().getDisplayMetrics().density):MeasureSpec.getSize(wSpec);
+   int portraitHeight=Math.round(width*16f/9f);
+   setMeasuredDimension(resolveSize(width,wSpec),resolveSize(portraitHeight,hSpec));
+  }
+  private void photo(Canvas c,int w,int h,long t){
+   Bitmap bitmap=source!=null&&!source.isRecycled()?source:atlas;
+   if(bitmap==null||bitmap.isRecycled()){
+    p.setShader(new LinearGradient(0,0,w,h,new int[]{0xff101114,alpha(theme.secondary,.7f),0xff171b22},null,Shader.TileMode.CLAMP));c.drawRect(0,0,w,h,p);p.setShader(null);return;
    }
-   long t=animate?((SystemClock.uptimeMillis()-start)%6000)*1000:1750000;SmartTemplates.draw(c,w,h,theme,theme.title,theme.subtitle,t,6000000);
-   if(animate&&isShown()&&hasWindowFocus())postInvalidateDelayed(33);
+   if(bitmap==source){crop.set(0,0,bitmap.getWidth(),bitmap.getHeight());}
+   else{
+    int index=Math.max(0,Math.min(9,theme.style)),col=index%5,row=index/5,bw=bitmap.getWidth(),bh=bitmap.getHeight();
+    // Stay inside the cell boundaries, avoiding even a one-pixel seam from a neighbouring image.
+    crop.set(Math.round(col*bw/5f)+2,Math.round(row*bh/2f)+2,Math.round((col+1)*bw/5f)-2,Math.round((row+1)*bh/2f)-2);
+   }
+   float sec=time(t),u=phase(t,6000000),base=theme.style==9?.035f:theme.style==3||theme.style==8?.10f:.065f;
+   float zoom=1.025f+base*ease(u)+((theme.style==3||theme.style==8)?(.012f+.012f*sin(sec*5)):0);
+   float scale=Math.max(w/(float)crop.width(),h/(float)crop.height())*zoom,sw=crop.width()*scale,sh=crop.height()*scale;
+   float dx=(sw-w)*.25f*sin(sec*.55f+theme.style),dy=(sh-h)*.25f*cos(sec*.45f+theme.style);
+   p.setShader(null);p.setAlpha(255);p.setColor(Color.WHITE);
+   c.drawBitmap(bitmap,crop,new RectF((w-sw)/2+dx,(h-sh)/2+dy,(w+sw)/2+dx,(h+sh)/2+dy),p);
+  }
+  @Override protected void onDraw(Canvas c){
+   super.onDraw(c);if(theme==null)return;int vw=getWidth(),vh=getHeight();if(vw<=0||vh<=0)return;
+   int w=vw,h=vh;
+   if(reelAspect){w=Math.min(vw,Math.round(vh*9f/16f));h=Math.min(vh,Math.round(w*16f/9f));}
+   if(w<=0||h<=0)return;
+   // Never stretch a portrait template into a square. Letterbox the preview only when its host is constrained.
+   c.save();c.translate((vw-w)/2f,(vh-h)/2f);c.clipRect(0,0,w,h);
+   long t=animate?((SystemClock.uptimeMillis()-start)%6000)*1000:1750000;
+   photo(c,w,h,t);SmartTemplates.draw(c,w,h,theme,theme.title,theme.subtitle,t,6000000);c.restore();
+   // Animate just the visible cards. Off-screen items do not consume a continuous draw loop.
+   if(animate&&isShown()&&hasWindowFocus()&&getLocalVisibleRect(visibleRect))postInvalidateDelayed(50);
   }
   @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused&&animate)invalidate();}
  }

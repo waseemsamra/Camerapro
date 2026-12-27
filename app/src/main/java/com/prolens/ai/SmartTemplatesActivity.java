@@ -1,66 +1,90 @@
 package com.prolens.ai;
 
-import android.content.Intent;
-import android.net.Uri;
 import android.app.Activity;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
+import android.app.Dialog;
+import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
 import android.widget.*;
 import androidx.activity.ComponentActivity;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.media3.common.util.UnstableApi;
 
-/** Browse original animated templates before choosing a video. */
+/** Original animated portrait-reel gallery. Preview first, then use the selected theme on local video. */
 @UnstableApi
 public final class SmartTemplatesActivity extends ComponentActivity {
  private static final int BG=0xff101114,PANEL=0xff1c1e23,GOLD=0xffe5c68c,FG=0xfff5f3ef,SOFT=0xffb4b6bd;
- private SmartTemplates.Theme selected=SmartTemplates.CATALOG[0];private SmartTemplates.Preview hero;private ScrollView galleryScroll;private TextView title,detail,feedback;private Button use;private final LinearLayout[] cards=new LinearLayout[SmartTemplates.CATALOG.length];
+ private SmartTemplates.Theme selected=SmartTemplates.CATALOG[0];
+ private final LinearLayout[] cards=new LinearLayout[SmartTemplates.CATALOG.length];
  private ActivityResultLauncher<Intent> picker;private String pendingTemplate;private boolean choosing;
+ private Dialog previewDialog;private Button use;private TextView previewFeedback,galleryFeedback;
  private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private GradientDrawable shape(int fill,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(14));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
  private TextView text(String s,int size,int color,boolean bold){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);v.setPadding(0,dp(3),0,dp(4));if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return v;}
- private Button button(String text,boolean primary,Runnable click){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(primary?BG:FG);b.setMinimumHeight(dp(48));b.setBackgroundTintList(null);b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x35ffffff),shape(primary?GOLD:PANEL,primary?0:0xff34363c),null));b.setOnClickListener(v->click.run());return b;}
+ private Button button(String value,boolean primary,Runnable click){Button b=new Button(this);b.setText(value);b.setAllCaps(false);b.setTextSize(15);b.setTextColor(primary?BG:FG);b.setMinimumHeight(dp(48));b.setBackgroundTintList(null);b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x35ffffff),shape(primary?GOLD:PANEL,primary?0:0xff34363c),null));b.setOnClickListener(v->click.run());return b;}
+ private LinearLayout column(){LinearLayout col=new LinearLayout(this);col.setOrientation(1);return col;}
+ private LinearLayout header(String name,Runnable onBack){LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);Button back=button("‹",false,onBack);back.setContentDescription("Back");bar.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));TextView label=text(name,22,GOLD,true);label.setPadding(dp(12),0,0,0);bar.addView(label,new LinearLayout.LayoutParams(0,-2,1));return bar;}
+ private void status(String msg){if(previewFeedback!=null)previewFeedback.setText(msg);if(galleryFeedback!=null)galleryFeedback.setText(msg);}
+ private void resetUse(){if(use!=null){use.setEnabled(!choosing);use.setText(choosing?"Opening your videos…":"Use template");}}
  @Override public void onCreate(Bundle state){super.onCreate(state);
-  if(state!=null){SmartTemplates.Theme restored=SmartTemplates.find(state.getString("selected_template"));if(restored!=null)selected=restored;pendingTemplate=state.getString("pending_template");}
+  if(state!=null){SmartTemplates.Theme restored=SmartTemplates.find(state.getString("selected_template"));if(restored!=null)selected=restored;pendingTemplate=state.getString("pending_template");choosing=pendingTemplate!=null;}
   picker=registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),result->{
-   choosing=false;use.setEnabled(true);use.setText("Choose video · "+selected.name);
+   choosing=false;String id=pendingTemplate!=null?pendingTemplate:selected.id;pendingTemplate=null;resetUse();
    Intent data=result.getData();Uri uri=data==null?null:data.getData();
-   if(result.getResultCode()!=Activity.RESULT_OK||uri==null){pendingTemplate=null;feedback.setText("No video selected. Tap Choose video to try again.");return;}
-   String id=pendingTemplate!=null?pendingTemplate:selected.id;pendingTemplate=null;
+   if(result.getResultCode()!=Activity.RESULT_OK||uri==null){status("No video selected. You can try again.");return;}
    try{
-    // Pass only the selected content URI; no upload or persistent grant is needed.
     Intent edit=new Intent(this,VideoEditActivity.class);edit.putExtra("smart_template",id);edit.setData(uri);edit.setClipData(android.content.ClipData.newRawUri("Selected video",uri));edit.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-    feedback.setText("Opening video editor with "+selected.name+"…");startActivity(edit);
-   }catch(Exception ex){feedback.setText("Could not open this video. Choose a different video.");android.util.Log.w("ProLensTemplates","Open editor failed",ex);}
+    if(previewDialog!=null)previewDialog.dismiss();status("Opening selected template…");startActivity(edit);
+   }catch(Exception ex){status("Could not open this video. Choose a different video.");android.util.Log.w("ProLensTemplates","Open editor failed",ex);}
   });
-  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(BG);root.setPadding(dp(16),dp(8),dp(16),dp(12));
-  LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);Button back=button("‹",false,this::finish);back.setContentDescription("Back to ProLens");header.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));TextView name=text("Smart Templates",22,GOLD,true);name.setPadding(dp(12),0,0,0);header.addView(name,new LinearLayout.LayoutParams(0,-2,1));root.addView(header);
-  ScrollView scroll=new ScrollView(this);galleryScroll=scroll;scroll.setFillViewport(false);LinearLayout content=new LinearLayout(this);content.setOrientation(1);content.setPadding(0,dp(8),0,dp(12));
-  title=text(selected.name,22,FG,true);content.addView(title);detail=text(selected.description,13,SOFT,false);content.addView(detail);
-  use=button("Choose video · "+selected.name,true,this::chooseVideo);LinearLayout.LayoutParams up=new LinearLayout.LayoutParams(-1,-2);up.topMargin=dp(8);up.bottomMargin=dp(4);content.addView(use,up);
-  feedback=text("Select a video from your phone to apply this theme.",12,SOFT,false);content.addView(feedback);
-  LinearLayout previewContainer=new LinearLayout(this);previewContainer.setGravity(Gravity.CENTER);previewContainer.setBackground(shape(0xff0a0b0e,0xff34363c));LinearLayout.LayoutParams pl=new LinearLayout.LayoutParams(-1,dp(312));pl.setMargins(0,dp(8),0,dp(8));content.addView(previewContainer,pl);
-  hero=new SmartTemplates.Preview(this,selected,true);previewContainer.addView(hero,new LinearLayout.LayoutParams(dp(170),dp(302)));
-  content.addView(text("Motion preview · add your own footage",12,SOFT,false));content.addView(text("Choose a theme",16,GOLD,true));
-  LinearLayout row=null;for(int i=0;i<SmartTemplates.CATALOG.length;i++){final int index=i;SmartTemplates.Theme theme=SmartTemplates.CATALOG[i];if(i%2==0){row=new LinearLayout(this);row.setOrientation(0);content.addView(row,new LinearLayout.LayoutParams(-1,-2));}
-   LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(7),dp(7),dp(7),dp(8));card.setBackground(shape(theme.id.equals(selected.id)?0xff30281e:PANEL,theme.id.equals(selected.id)?GOLD:0xff34363c));SmartTemplates.Preview preview=new SmartTemplates.Preview(this,theme,false);card.addView(preview,new LinearLayout.LayoutParams(-1,dp(172)));card.addView(text(theme.name,14,FG,true));card.addView(text(theme.category,11,SOFT,false));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(4),dp(4),dp(4),dp(6));row.addView(card,lp);cards[i]=card;card.setFocusable(true);card.setContentDescription("Preview "+theme.name);card.setOnClickListener(v->select(index));
+  LinearLayout root=column();root.setBackgroundColor(BG);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.addView(header("Smart Templates",this::finish));
+  galleryFeedback=text("Choose a design to watch its animation.",13,SOFT,false);galleryFeedback.setPadding(dp(4),dp(8),dp(4),dp(8));root.addView(galleryFeedback);
+  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setClipToPadding(false);LinearLayout grid=column();grid.setPadding(0,0,0,dp(12));
+  LinearLayout row=null;
+  for(int i=0;i<SmartTemplates.CATALOG.length;i++){
+   final SmartTemplates.Theme theme=SmartTemplates.CATALOG[i];
+   if(i%2==0){row=new LinearLayout(this);row.setOrientation(0);grid.addView(row,new LinearLayout.LayoutParams(-1,-2));}
+   LinearLayout card=column();card.setPadding(dp(5),dp(5),dp(5),dp(7));card.setBackground(shape(PANEL,0xff34363c));card.setClipToOutline(true);
+   SmartTemplates.Preview reel=new SmartTemplates.Preview(this,theme,true);reel.setReelAspect(true);
+   card.addView(reel,new LinearLayout.LayoutParams(-1,-2));
+   TextView title=text(theme.name,14,FG,true);title.setPadding(dp(4),dp(6),dp(4),0);title.setMaxLines(1);card.addView(title);
+   TextView category=text(theme.category,11,SOFT,false);category.setPadding(dp(4),dp(2),dp(4),0);card.addView(category);
+   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(4),dp(3),dp(4),dp(9));row.addView(card,lp);cards[i]=card;
+   card.setFocusable(true);card.setContentDescription("Watch "+theme.name+" animated template");card.setOnClickListener(v->showPreview(theme));
   }
-  scroll.addView(content,new ScrollView.LayoutParams(-1,-2));root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-  StudioSafeArea.show(this,root,BG);
+  scroll.addView(grid,new ScrollView.LayoutParams(-1,-2));root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+  StudioSafeArea.show(this,root,BG);updateSelection();
+  if(state!=null&&state.getBoolean("preview_open"))root.post(()->{if(!isFinishing())showPreview(selected);});
  }
- private void select(int index){if(choosing)return;selected=SmartTemplates.CATALOG[index];title.setText(selected.name);detail.setText(selected.description);hero.setTheme(selected);use.setText("Choose video · "+selected.name);feedback.setText("Select a video from your phone to apply this theme.");if(galleryScroll!=null)galleryScroll.smoothScrollTo(0,0);for(int i=0;i<cards.length;i++)cards[i].setBackground(shape(i==index?0xff30281e:PANEL,i==index?GOLD:0xff34363c));}
+ private void updateSelection(){for(int i=0;i<cards.length;i++)if(cards[i]!=null)cards[i].setBackground(shape(PANEL,SmartTemplates.CATALOG[i].id.equals(selected.id)?GOLD:0xff34363c));}
+ private void showPreview(SmartTemplates.Theme theme){
+  if(isFinishing()||(choosing&&previewDialog!=null))return;selected=theme;updateSelection();
+  if(previewDialog!=null)previewDialog.dismiss();
+  Dialog dialog=new Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);previewDialog=dialog;
+  LinearLayout root=column();root.setBackgroundColor(BG);root.setPadding(dp(12),dp(8),dp(12),dp(12));root.addView(header(theme.name,dialog::dismiss));
+  TextView description=text(theme.description,13,SOFT,false);description.setMaxLines(2);description.setPadding(dp(4),dp(6),dp(4),dp(6));root.addView(description);
+  SmartTemplates.Preview player=new SmartTemplates.Preview(this,theme,true);player.setReelAspect(true);player.setBackgroundColor(0xff08090b);
+  LinearLayout.LayoutParams previewParams=new LinearLayout.LayoutParams(-1,0,1);previewParams.setMargins(0,dp(4),0,dp(6));root.addView(player,previewParams);
+  previewFeedback=text("9:16 motion demo · your own video replaces the sample image.",12,SOFT,false);previewFeedback.setMaxLines(2);root.addView(previewFeedback);
+  use=button("Use template",true,this::chooseVideo);LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(52));bp.topMargin=dp(6);root.addView(use,bp);resetUse();
+  dialog.setOnDismissListener(d->{if(previewDialog==dialog){previewDialog=null;use=null;previewFeedback=null;}});
+  StudioSafeArea.show(dialog,root,BG);
+ }
  private void chooseVideo(){
-  if(choosing||isFinishing())return;choosing=true;pendingTemplate=selected.id;use.setEnabled(false);use.setText("Opening your videos…");feedback.setText("Choose a video from your gallery.");
+  if(choosing||isFinishing())return;choosing=true;pendingTemplate=selected.id;resetUse();status("Choose a video from your gallery.");
   try{
    Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("video/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);picker.launch(i);
   }catch(Exception first){
    try{Intent fallback=new Intent(Intent.ACTION_GET_CONTENT);fallback.setType("video/*");fallback.addCategory(Intent.CATEGORY_OPENABLE);fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);picker.launch(fallback);}
-   catch(Exception second){choosing=false;pendingTemplate=null;use.setEnabled(true);use.setText("Choose video · "+selected.name);feedback.setText("Video picker unavailable. Try again from your device gallery.");android.util.Log.w("ProLensTemplates","Picker failed",second);}
+   catch(Exception second){choosing=false;pendingTemplate=null;resetUse();status("Video picker unavailable. Please try again.");android.util.Log.w("ProLensTemplates","Picker failed",second);}
   }
  }
- @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("selected_template",selected.id);state.putString("pending_template",pendingTemplate);}
+ @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("selected_template",selected.id);state.putString("pending_template",pendingTemplate);state.putBoolean("preview_open",previewDialog!=null);}
+ @Override protected void onDestroy(){if(previewDialog!=null)previewDialog.dismiss();super.onDestroy();}
 }
