@@ -43,12 +43,20 @@ public class MainActivity extends ComponentActivity {
  private final ExecutorService worker=Executors.newSingleThreadExecutor(); private FaceDetector detector;
  private boolean front,armed,busy; private volatile int generation;private int stable; private long readySince; private volatile long lastAnalysis;
  private static final int DIRECTOR=13;
+ private static final class AutoCaptureTiming {
+  // A missing ML Kit eye classification is unknown, not a closed eye.
+  static boolean eyesAvailable(Float left,Float right){return !(left!=null&&right!=null&&left<.20f&&right<.20f);}
+  // Metering support and AF completion vary between camera lenses/devices. Bound the wait.
+  static boolean focusSettled(boolean confirmed,boolean pending,long elapsed){return confirmed||(!pending&&elapsed>=500)||elapsed>=1200;}
+  static long holdMs(boolean confirmed,boolean detail,boolean smiling){return confirmed&&detail?(smiling?850:1100):detail?1400:1850;}
+  static boolean shouldCapture(boolean armed,boolean ready,int samples,long armAge,long stableAge,long hold){return armed&&ready&&samples>=3&&armAge>=1300&&stableAge>=hold;}
+ }
  private View directorOverlay;private android.graphics.RectF directorBox;private TextView beautyState;private Uri beautyOriginal,beautyResult;private boolean directorMenuChoice;private boolean styleBusy,styleVerified;private int styleRemaining=-1;private String resultCaption="";
  private boolean directorReady,directorFocusPending,directorFocused,directorShotTaken;private long directorAbsentAt,directorArmAt;private int directorCountdown=0;
- private long directorFocusAt,directorManualUntil,directorLockedAt;
+ private long directorFocusAt,directorManualUntil,directorLockedAt;private long directorLastFrameAt;
  private int directorRequest;
  private float directorFocusX=-1,directorFocusY=-1,directorFocusWidth=0;
- private void clearDirector(){directorCountdown=0;directorRequest++;directorBox=null;directorReady=false;directorFocusPending=false;directorFocused=false;directorFocusAt=0;directorLockedAt=0;directorFocusX=-1;directorFocusY=-1;directorFocusWidth=0;reset();if(directorOverlay!=null)directorOverlay.invalidate();}
+ private void clearDirector(){directorCountdown=0;directorRequest++;directorBox=null;directorReady=false;directorFocusPending=false;directorFocused=false;directorFocusAt=0;directorLockedAt=0;directorFocusX=-1;directorFocusY=-1;directorFocusWidth=0;directorLastFrameAt=0;reset();if(directorOverlay!=null)directorOverlay.invalidate();}
  private int dp(int x){return (int)(x*getResources().getDisplayMetrics().density+.5f);}
  private final float[] zoomPresets={.6f,1f,2f,3f,5f,10f};private final Button[] zoomChips=new Button[6];private TextView zoomReadout;private androidx.lifecycle.LiveData<ZoomState> zoomUiSource;
  private volatile String lensTelemetry="No capture metadata yet";
@@ -97,9 +105,9 @@ public class MainActivity extends ComponentActivity {
  androidx.activity.OnBackPressedCallback drawerBack=new androidx.activity.OnBackPressedCallback(false){@Override public void handleOnBackPressed(){cameraNavigation.close();}};
  getOnBackPressedDispatcher().addCallback(this,drawerBack);cameraNavigation.setVisibilityListener(drawerBack::setEnabled);
  StudioSafeArea.show(this,cameraNavigation,0xff101114);
- auto.setOnClickListener(v->{if((mode!=0&&mode!=DIRECTOR)||binding||busy||countdown)return;armed=!armed;reset();directorCountdown=0;if(mode==DIRECTOR){directorShotTaken=false;directorAbsentAt=0;directorArmAt=SystemClock.elapsedRealtime();auto.setText(armed?"AI: AUTO":"AI: PAUSED");directorOverlay.invalidate();}else auto.setText(armed?"Auto: ON":"Auto: OFF");});shutter.setOnClickListener(v->timedShot());flip.setOnClickListener(v->{if(!busy&&!binding&&!countdown&&provider!=null){setFill(false);front=!front;if(mode!=DIRECTOR)mode=0;bind();}});
+ auto.setOnClickListener(v->{if((mode!=0&&mode!=DIRECTOR)||binding||busy||countdown)return;armed=!armed;reset();directorCountdown=0;if(mode==DIRECTOR){clearDirector();directorManualUntil=0;directorShotTaken=false;directorAbsentAt=0;directorArmAt=SystemClock.elapsedRealtime();auto.setText(armed?"AI: AUTO":"AI: PAUSED");directorOverlay.invalidate();}else auto.setText(armed?"Auto: ON":"Auto: OFF");});shutter.setOnClickListener(v->timedShot());flip.setOnClickListener(v->{if(!busy&&!binding&&!countdown&&provider!=null){setFill(false);front=!front;if(mode!=DIRECTOR)mode=0;bind();}});
  pinch=new ScaleGestureDetector(this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){@Override public boolean onScale(ScaleGestureDetector d){if(camera!=null){ZoomState z=camera.getCameraInfo().getZoomState().getValue();if(z!=null)zoom(z.getZoomRatio()*d.getScaleFactor());}return true;}});
- preview.setOnTouchListener((v,e)->{pinch.onTouchEvent(e);if(e.getAction()==MotionEvent.ACTION_UP&&camera!=null&&!busy&&!pinch.isInProgress()&&!manualFocusOn){v.performClick();if(mode==DIRECTOR){clearDirector();directorManualUntil=SystemClock.elapsedRealtime()+4000;armed=false;auto.setText("AI: PAUSED");}MeteringPoint p=preview.getMeteringPointFactory().createPoint(e.getX(),e.getY());camera.getCameraControl().startFocusAndMetering(new FocusMeteringAction.Builder(p).setAutoCancelDuration(3,TimeUnit.SECONDS).build());reset();}return true;});
+ preview.setOnTouchListener((v,e)->{pinch.onTouchEvent(e);if(e.getAction()==MotionEvent.ACTION_UP&&camera!=null&&!busy&&!pinch.isInProgress()&&!manualFocusOn){v.performClick();if(mode==DIRECTOR){clearDirector();directorManualUntil=SystemClock.elapsedRealtime()+2500;status.setText(armed?"Tap focus • AI resumes shortly":"Manual focus • AI paused");}MeteringPoint p=preview.getMeteringPointFactory().createPoint(e.getX(),e.getY());camera.getCameraControl().startFocusAndMetering(new FocusMeteringAction.Builder(p).setAutoCancelDuration(3,TimeUnit.SECONDS).build());reset();}return true;});
  Runnable cameraReady=()->{if(checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)start();else requestPermissions(new String[]{Manifest.permission.CAMERA},10);};if(state==null)wardrobe().promptSignInOnLaunch(cameraReady);else cameraReady.run();}
  @Override public void onRequestPermissionsResult(int code,String[] p,int[] result){super.onRequestPermissionsResult(code,p,result);if(code==10){if(result.length>0&&result[0]==PackageManager.PERMISSION_GRANTED)start();else status.setText("Camera permission required");}}
  private void start(){var future=ProcessCameraProvider.getInstance(this);future.addListener(()->{try{if(!isDestroyed()){provider=future.get();bind();var ef=ExtensionsManager.getInstanceAsync(this,provider);ef.addListener(()->{try{if(!isDestroyed())extensions=ef.get();}catch(Exception ignored){}},ContextCompat.getMainExecutor(this));}}catch(Exception e){status.setText("Camera unavailable");}},ContextCompat.getMainExecutor(this));}
@@ -201,61 +209,87 @@ public class MainActivity extends ComponentActivity {
  try{ImageProxy.PlaneProxy y=f.getPlanes()[0];ByteBuffer b=y.getBuffer().duplicate();int base=b.position(),stride=y.getRowStride(),pix=y.getPixelStride(),w=f.getWidth(),h=f.getHeight();double sum=0,edges=0,clip=0;int n=0;
  for(int j=h/4+4;j<3*h/4-4;j+=5)for(int i=w/4+4;i<3*w/4-4;i+=5){int ix=base+j*stride+i*pix,a=b.get(ix)&255;sum+=a;edges+=Math.abs((b.get(ix+2*pix)&255)-(b.get(ix-2*pix)&255))+Math.abs((b.get(ix+2*stride)&255)-(b.get(ix-2*stride)&255));if(a<12||a>245)clip++;n++;}
  int shadows=0,highlights=0,total=0;int[] bins=new int[64];double full=0;for(int j=2;j<h-2;j+=8)for(int i=2;i<w-2;i+=8){int value=b.get(base+j*stride+i*pix)&255;full+=value;total++;bins[value/4]++;if(value<45)shadows++;if(value>220)highlights++;} final int sampleCount=total;final int darkCount=bins[0]+bins[1]+bins[2],brightCount=bins[61]+bins[62]+bins[63];runOnUiThread(()->{if(token==generation&&!isDestroyed()&&histogramOn&&histogram!=null)histogram.update(bins,darkCount/(double)Math.max(1,sampleCount),brightCount/(double)Math.max(1,sampleCount));});final String scene=total==0?"Balanced":full/total<65?"Low light":shadows/(double)total>.13&&highlights/(double)total>.07?"High contrast":full/total<75?"Low light":full/total>175?"Bright":"Balanced";
- final boolean light=n>0&&sum/n>65&&sum/n<210&&clip/n<.22,detail=n>0&&edges/n>10;android.media.Image media=f.getImage();if(media==null){f.close();return;}int rot=f.getImageInfo().getRotationDegrees(),rw=(rot==90||rot==270)?h:w,rh=(rot==90||rot==270)?w:h;
- final androidx.camera.view.transform.OutputTransform directorSource;
- if(mode==DIRECTOR){androidx.camera.view.transform.ImageProxyTransformFactory factory=new androidx.camera.view.transform.ImageProxyTransformFactory();factory.setUsingRotationDegrees(true);directorSource=factory.getOutputTransform(f);}else directorSource=null;
+ final boolean light=n>0&&sum/n>42&&sum/n<235&&clip/n<.44,detail=n>0&&edges/n>6;android.media.Image media=f.getImage();if(media==null){f.close();return;}int rot=f.getImageInfo().getRotationDegrees(),rw=(rot==90||rot==270)?h:w,rh=(rot==90||rot==270)?w:h;
+ androidx.camera.view.transform.OutputTransform aligned=null;
+ if(mode==DIRECTOR){try{androidx.camera.view.transform.ImageProxyTransformFactory factory=new androidx.camera.view.transform.ImageProxyTransformFactory();factory.setUsingRotationDegrees(true);aligned=factory.getOutputTransform(f);}catch(Exception ignored){}}
+ final androidx.camera.view.transform.OutputTransform directorSource=aligned;
  detector.process(InputImage.fromMediaImage(media,rot)).addOnSuccessListener(ContextCompat.getMainExecutor(this),faces->{if(token!=generation||isDestroyed()||!getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))return;
- Face face=faces.size()==1?faces.get(0):null;if(mode==DIRECTOR){updateDirector(face,directorSource,rw,rh,light,detail,token,now);return;}if(mode==4||mode==9){detectedScene=scene.equals("Balanced")&&!faces.isEmpty()?"Portrait":scene;metrics.setText("Auto scene: "+detectedScene+" • software");if(!busy&&!countdown)status.setText("Scene: "+detectedScene+" • ready");return;}boolean centered=false,eyes=true;if(face!=null){Rect r=face.getBoundingBox();centered=Math.abs(r.exactCenterX()-rw/2f)<rw*.20f&&Math.abs(r.exactCenterY()-rh/2f)<rh*.24f&&r.width()>rw*.15f&&r.width()<rw*.8f&&Math.abs(face.getHeadEulerAngleY())<25;Float l=face.getLeftEyeOpenProbability(),rr=face.getRightEyeOpenProbability();eyes=(l==null||l>.3f)&&(rr==null||rr>.3f);}
- metrics.setText("Lighting: "+(light?"Good":"Adjust")+" | Detail: "+(detail?"Good":"Low")+" | Framing: "+(face==null?"—":centered?"Good":"Adjust"));boolean ready=face!=null&&centered&&eyes&&light&&detail;if(ready){if(stable++==0)readySince=SystemClock.elapsedRealtime();}else reset();
- if(!busy&&!countdown){status.setTextColor(ready?Color.rgb(119,224,171):Color.WHITE);status.setText(face==null?(armed?"Frame one face for auto capture":"Tap to focus • ready to capture"):!light?"Find softer even light":!centered?"Center face and look at camera":!eyes?"Keep eyes open":!detail?"Hold steady and tap to focus":"Ready • natural portrait");if(armed&&ready&&stable>=3&&SystemClock.elapsedRealtime()-readySince>=750)shoot();}
+ Face face=faces.size()==1?faces.get(0):null;if(mode==DIRECTOR){updateDirector(face,directorSource,rw,rh,light,detail,token,now);return;}if(mode==4||mode==9){detectedScene=scene.equals("Balanced")&&!faces.isEmpty()?"Portrait":scene;metrics.setText("Auto scene: "+detectedScene+" • software");if(!busy&&!countdown)status.setText("Scene: "+detectedScene+" • ready");return;}boolean centered=false,eyes=true;if(face!=null){Rect r=face.getBoundingBox();centered=Math.abs(r.exactCenterX()-rw/2f)<rw*.29f&&Math.abs(r.exactCenterY()-rh/2f)<rh*.32f&&r.width()>rw*.10f&&r.width()<rw*.88f&&Math.abs(face.getHeadEulerAngleY())<30;Float l=face.getLeftEyeOpenProbability(),rr=face.getRightEyeOpenProbability();eyes=AutoCaptureTiming.eyesAvailable(l,rr);}
+ metrics.setText("Lighting: "+(light?"Good":"Adjust")+" | Detail: "+(detail?"Good":"Low")+" | Framing: "+(face==null?"—":centered?"Good":"Adjust"));boolean ready=face!=null&&centered&&eyes&&light;if(ready){if(stable++==0)readySince=SystemClock.elapsedRealtime();}else reset();
+ if(!busy&&!countdown){status.setTextColor(ready?Color.rgb(119,224,171):Color.WHITE);status.setText(face==null?(armed?"Frame one face for auto capture":"Tap to focus • ready to capture"):!light?"Find softer even light":!centered?"Center face and look at camera":!eyes?"Keep eyes open":!detail?"Hold steady • preparing shot":"Ready • natural portrait");if(armed&&ready&&stable>=3&&SystemClock.elapsedRealtime()-readySince>=(detail?850:1500))shoot();}
  }).addOnFailureListener(ContextCompat.getMainExecutor(this),e->{if(token==generation&&!isDestroyed()){reset();status.setText("Analysis unavailable; manual capture works");}}).addOnCompleteListener(Runnable::run,t->f.close());
  }catch(Exception e){f.close();runOnUiThread(()->{if(token==generation&&!isDestroyed()){reset();status.setText("Analysis unavailable");}});}}
  @androidx.annotation.OptIn(markerClass=androidx.camera.view.TransformExperimental.class)
+ private android.graphics.RectF mapDirectorFace(Rect raw,androidx.camera.view.transform.OutputTransform source,int rw,int rh){
+  int width=preview.getWidth(),height=preview.getHeight();if(width<1||height<1||rw<1||rh<1)return null;
+  if(source!=null){try{
+   androidx.camera.view.transform.OutputTransform target=preview.getOutputTransform();
+   if(target!=null){android.graphics.RectF mapped=new android.graphics.RectF(raw);new androidx.camera.view.transform.CoordinateTransform(source,target).mapRect(mapped);
+    if(Float.isFinite(mapped.centerX())&&Float.isFinite(mapped.centerY())&&mapped.width()>1&&mapped.height()>1&&mapped.centerX()>=0&&mapped.centerX()<=width&&mapped.centerY()>=0&&mapped.centerY()<=height)return mapped;
+   }
+  }catch(Exception ignored){}}
+  // Preview is FILL_CENTER; this fallback keeps auto capture usable during transform initialization.
+  float scale=Math.max(width/(float)rw,height/(float)rh),dx=(width-rw*scale)*.5f,dy=(height-rh*scale)*.5f;
+  android.graphics.RectF box=new android.graphics.RectF(raw.left*scale+dx,raw.top*scale+dy,raw.right*scale+dx,raw.bottom*scale+dy);
+  if(front){float l=width-box.right,r=width-box.left;box.left=l;box.right=r;}
+  return box;
+ }
  private void updateDirector(Face face,androidx.camera.view.transform.OutputTransform source,int rw,int rh,boolean light,boolean detail,int token,long frameAt){
   if(busy||binding||countdown||camera==null)return;
-  if(SystemClock.elapsedRealtime()-frameAt>900){clearDirector();return;}
-  if(face==null||source==null){clearDirector();metrics.setText("AI Director • one person required");status.setText(directorShotTaken?"Photo saved • tap AI to take another":"Step into the guide");return;}
-  androidx.camera.view.transform.OutputTransform target=preview.getOutputTransform();
-  if(target==null){clearDirector();status.setText("AI Director • aligning preview");return;}
-  android.graphics.RectF box=new android.graphics.RectF(face.getBoundingBox());
-  try{new androidx.camera.view.transform.CoordinateTransform(source,target).mapRect(box);}catch(Exception e){clearDirector();status.setText("AI Director • preview alignment unavailable");return;}
+  long now=SystemClock.elapsedRealtime();
+  if(now-frameAt>3000){clearDirector();status.setText("AI analyzing • hold steady");return;}
+  if(face==null){clearDirector();metrics.setText("AI Director • one person required");status.setText(directorShotTaken?"Photo saved • tap AI to take another":armed?"Step into the guide":"AI paused • shutter available");return;}
+  if(directorLastFrameAt>0&&now-directorLastFrameAt>2800)reset();directorLastFrameAt=now;
+  Rect raw=face.getBoundingBox();
+  android.graphics.RectF box=mapDirectorFace(raw,source,rw,rh);
+  if(box==null){clearDirector();status.setText("AI Director • aligning preview");return;}
   float x=box.centerX(),y=box.top+box.height()*.40f;
   if(x<0||x>preview.getWidth()||y<0||y>preview.getHeight()||box.width()<1){clearDirector();status.setText("Move into the frame");return;}
-  directorBox=box;long now=SystemClock.elapsedRealtime();
-  Rect raw=face.getBoundingBox();boolean size=raw.width()>rw*.15f&&raw.width()<rw*.70f;
-  boolean framed=raw.left>rw*.035f&&raw.right<rw*.965f&&raw.top>rh*.035f&&raw.bottom<rh*.965f&&Math.abs(raw.exactCenterX()-rw/2f)<rw*.18f&&Math.abs(raw.exactCenterY()-rh*.40f)<rh*.23f;
-  boolean pose=Math.abs(face.getHeadEulerAngleY())<23&&Math.abs(face.getHeadEulerAngleZ())<15;
+  directorBox=box;
+  boolean size=raw.width()>rw*.10f&&raw.width()<rw*.88f;
+  boolean framed=raw.left>=0&&raw.right<=rw&&raw.top>=0&&raw.bottom<=rh&&Math.abs(raw.exactCenterX()-rw/2f)<rw*.30f&&Math.abs(raw.exactCenterY()-rh/2f)<rh*.34f;
+  boolean pose=Math.abs(face.getHeadEulerAngleY())<30&&Math.abs(face.getHeadEulerAngleZ())<25;
   Float left=face.getLeftEyeOpenProbability(),right=face.getRightEyeOpenProbability();
-  boolean eyes=left!=null&&right!=null&&left>.45f&&right>.45f;
-  float tolerance=Math.max(dp(15),box.width()*.14f);
-  boolean moved=directorFocusX<0||Math.abs(x-directorFocusX)>tolerance||Math.abs(y-directorFocusY)>tolerance||Math.abs(box.width()-directorFocusWidth)>Math.max(dp(12),directorFocusWidth*.18f);
-  if(moved){directorFocused=false;reset();}
-  if(now-directorLockedAt>3200)directorFocused=false;
-  if(!manualFocusOn&&now>=directorManualUntil&&!directorFocusPending&&(!directorFocused||moved)&&now-directorFocusAt>=850){
-   final Camera active=camera;final int request=++directorRequest;directorFocusAt=now;directorFocusX=x;directorFocusY=y;directorFocusWidth=box.width();directorFocused=false;directorFocusPending=true;reset();
+  boolean eyes=AutoCaptureTiming.eyesAvailable(left,right);
+  float tolerance=Math.max(dp(18),box.width()*.17f);
+  boolean moved=directorFocusX<0||Math.abs(x-directorFocusX)>tolerance||Math.abs(y-directorFocusY)>tolerance||Math.abs(box.width()-directorFocusWidth)>Math.max(dp(14),directorFocusWidth*.22f);
+  if(moved){
+   // Restart only on actual subject motion, not on a failed autofocus result.
+   directorRequest++;directorFocused=false;directorFocusPending=false;directorFocusAt=0;directorLockedAt=0;
+   directorFocusX=x;directorFocusY=y;directorFocusWidth=box.width();reset();
+  }
+  boolean autoAllowed=armed&&!manualFocusOn&&now>=directorManualUntil;
+  if(autoAllowed&&framed&&size&&directorFocusAt==0){
+   final Camera active=camera;final int request=++directorRequest;directorFocusAt=now;directorFocusPending=true;directorFocused=false;
    try{MeteringPoint point=preview.getMeteringPointFactory().createPoint(x,y,.18f);
-    FocusMeteringAction action=new FocusMeteringAction.Builder(point,FocusMeteringAction.FLAG_AF|FocusMeteringAction.FLAG_AE).setAutoCancelDuration(4,TimeUnit.SECONDS).build();
+    FocusMeteringAction action=new FocusMeteringAction.Builder(point,FocusMeteringAction.FLAG_AF|FocusMeteringAction.FLAG_AE).setAutoCancelDuration(5,TimeUnit.SECONDS).build();
     if(!active.getCameraInfo().isFocusMeteringSupported(action)){directorFocusPending=false;}else{
      var future=active.getCameraControl().startFocusAndMetering(action);
      future.addListener(()->{if(request!=directorRequest||token!=generation||camera!=active||mode!=DIRECTOR||isDestroyed())return;directorFocusPending=false;try{directorFocused=future.get().isFocusSuccessful();directorLockedAt=SystemClock.elapsedRealtime();}catch(Exception e){directorFocused=false;}},ContextCompat.getMainExecutor(this));
     }
    }catch(Exception e){directorFocusPending=false;}
   }
-  boolean ready=!manualFocusOn&&now>=directorManualUntil&&directorFocused&&!directorFocusPending&&!moved&&framed&&size&&pose&&eyes&&light&&detail;
+  long focusAge=directorFocusAt==0?0:Math.max(0,now-directorFocusAt);
+  boolean focusSettled=directorFocusAt>0&&AutoCaptureTiming.focusSettled(directorFocused,directorFocusPending,focusAge);
+  if(directorFocusPending&&focusAge>=1200){directorFocusPending=false;directorRequest++;}
+  // Face size, pose, framing, exposure and stability remain required. Focus/sharpness
+  // confirmation affects the hold time, but is not an indefinite shutter interlock.
+  boolean ready=autoAllowed&&!moved&&framed&&size&&pose&&eyes&&light&&focusSettled;
   directorReady=ready;directorOverlay.invalidate();
-  metrics.setText("Focus: "+(directorFocused&&!moved?"Locked":directorFocusPending?"Working":"Not confirmed")+" | Light: "+(light?"Good":"Adjust")+" | Frame: "+(framed&&size?"Good":"Adjust"));
+  metrics.setText("Focus: "+(directorFocused?"Locked":focusSettled?"Camera auto":directorFocusPending?"Working":"Waiting")+" | Light: "+(light?"Good":"Adjust")+" | Frame: "+(framed&&size?"Good":"Adjust"));
   String movement=x<preview.getWidth()*.36f?"Move toward the right of the screen":x>preview.getWidth()*.64f?"Move toward the left of the screen":box.centerY()<preview.getHeight()*.27f?"Lower your face into the guide":box.centerY()>preview.getHeight()*.61f?"Raise your face into the guide":"Move your face inside the guide";
-  String guidance=manualFocusOn?"Manual focus enabled":now<directorManualUntil?"Manual focus override":!size?(raw.width()<=rw*.15f?"Move closer":"Step back"):!framed?movement:!pose?"Face the lens and straighten your head":!eyes?"Look at the lens with eyes open":!light?"Find softer, even light":!detail?"Hold steady":!directorFocused||moved?"AI focusing on face":"Perfect Shot • ready";
+  String guidance=manualFocusOn?"Manual focus enabled":now<directorManualUntil?"Tap focus • auto resumes shortly":!size?(raw.width()<=rw*.10f?"Move closer":"Step back"):!framed?movement:!pose?"Face the lens and straighten your head":!eyes?"Look at the lens with eyes open":!light?"Find softer, even light":!focusSettled?"AI focusing on face":moved?"Hold steady":"AI ready • hold still";
   if(directorShotTaken&&!armed)guidance="Shot complete • tap AI for another";else if(!armed)guidance="AI paused • shutter available";
-  status.setTextColor(ready&&armed?0xff77e0ab:Color.WHITE);status.setText(guidance);
-  if(ready&&armed){if(stable++==0)readySince=now;}else reset();
-  Float smile=face.getSmilingProbability();boolean happy=smile!=null&&smile>.65f;long hold=happy?1600:2100;
-  directorCountdown=armed&&ready?(int)Math.max(1,Math.ceil((hold-(now-readySince))/1000.0)):0;directorOverlay.invalidate();
-  if(armed&&ready&&stable>=3&&now-directorArmAt>=2000&&now-readySince>=hold){directorCountdown=0;shoot();}
+  status.setTextColor(ready?0xff77e0ab:Color.WHITE);status.setText(guidance);
+  if(ready){if(stable++==0)readySince=now;}else reset();
+  Float smile=face.getSmilingProbability();boolean happy=smile!=null&&smile>.65f;
+  long hold=AutoCaptureTiming.holdMs(directorFocused,detail,happy);
+  directorCountdown=ready?(int)Math.max(1,Math.ceil((hold-(now-readySince))/1000.0)):0;directorOverlay.invalidate();
+  if(AutoCaptureTiming.shouldCapture(armed,ready,stable,now-directorArmAt,now-readySince,hold)){directorCountdown=0;shoot();}
  }
  private void shoot(){if(capture==null||busy||binding||countdown)return;busy=true;armed=false;reset();if(mode==DIRECTOR){directorShotTaken=true;directorCountdown=0;directorOverlay.invalidate();auto.setText("AI: AGAIN");}else auto.setText("Auto: OFF");shutter.setEnabled(false);flip.setEnabled(false);modeButton.setEnabled(false);status.setText("Capturing");
  ContentValues v=new ContentValues();final boolean raw=mode==6;final boolean capturedBeauty=mode==DIRECTOR;final int capturedLook=mode==6||mode==7?0:liveLook;final float capturedLookStrength=lookStrength;final String sceneAtCapture=mode==8||mode==10?"Low light":detectedScene;final boolean smart=mode==9,swHdr=(mode==2&&softwareMode())||(smart&&"High contrast".equals(sceneAtCapture)),nightPortrait=mode==8||mode==10||mode==12||(smart&&"Low light".equals(sceneAtCapture)),swAuto=(mode==4&&softwareMode())||smart,studioPortrait=mode==11;final int frames=mode==10?6:3,blur=blurLevel;final boolean mixed=mode==12;final String captureLabel=modeName(mode).replace(' ','_');final String capturePath=swHdr||nightPortrait||studioPortrait||swAuto||capturedBeauty?"_BASE":boundNative?"_DEVICE":"";v.put(MediaStore.Images.Media.DISPLAY_NAME,"ProLens_"+captureLabel+capturePath+"_"+System.currentTimeMillis()+(raw?".dng":".jpg"));v.put(MediaStore.Images.Media.MIME_TYPE,raw?"image/x-adobe-dng":"image/jpeg");v.put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/ProLensAI");
- ImageCapture.OutputFileOptions out=new ImageCapture.OutputFileOptions.Builder(getContentResolver(),MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v).build();capture.takePicture(out,ContextCompat.getMainExecutor(this),new ImageCapture.OnImageSavedCallback(){public void onImageSaved(ImageCapture.OutputFileResults r){if(!raw)lastPhoto=r.getSavedUri();if(capturedLook>0&&lastPhoto!=null)saveLook(lastPhoto,capturedLook,capturedLookStrength);if(capturedBeauty&&lastPhoto!=null){processBeauty(lastPhoto);return;}if(swHdr&&lastPhoto!=null){startHdr(lastPhoto);return;}if(nightPortrait&&lastPhoto!=null){startNight(lastPhoto,frames,mixed);return;}if(studioPortrait&&lastPhoto!=null)processPortrait(lastPhoto,blur);else if(swAuto&&lastPhoto!=null)processScene(lastPhoto,sceneAtCapture);finishCapture(raw?"RAW DNG saved":"Saved to Gallery");Toast.makeText(MainActivity.this,"Original photo saved",Toast.LENGTH_SHORT).show();if(!raw&&!swAuto&&!nightPortrait&&!studioPortrait&&mode!=7&&autoEnhance&&lastPhoto!=null)enhanceCopy(lastPhoto);if(!raw&&autoStudio&&lastPhoto!=null&&!isFinishing()&&!isDestroyed()&&getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))openStudio(lastPhoto);}public void onError(ImageCaptureException e){finishCapture("Capture failed");}});}
+ ImageCapture.OutputFileOptions out=new ImageCapture.OutputFileOptions.Builder(getContentResolver(),MediaStore.Images.Media.EXTERNAL_CONTENT_URI,v).build();capture.takePicture(out,ContextCompat.getMainExecutor(this),new ImageCapture.OnImageSavedCallback(){public void onImageSaved(ImageCapture.OutputFileResults r){if(!raw)lastPhoto=r.getSavedUri();if(capturedLook>0&&lastPhoto!=null)saveLook(lastPhoto,capturedLook,capturedLookStrength);if(capturedBeauty&&lastPhoto!=null){processBeauty(lastPhoto);return;}if(swHdr&&lastPhoto!=null){startHdr(lastPhoto);return;}if(nightPortrait&&lastPhoto!=null){startNight(lastPhoto,frames,mixed);return;}if(studioPortrait&&lastPhoto!=null)processPortrait(lastPhoto,blur);else if(swAuto&&lastPhoto!=null)processScene(lastPhoto,sceneAtCapture);finishCapture(raw?"RAW DNG saved":"Saved to Gallery");Toast.makeText(MainActivity.this,"Original photo saved",Toast.LENGTH_SHORT).show();if(!raw&&!swAuto&&!nightPortrait&&!studioPortrait&&mode!=7&&autoEnhance&&lastPhoto!=null)enhanceCopy(lastPhoto);if(!raw&&autoStudio&&lastPhoto!=null&&!isFinishing()&&!isDestroyed()&&getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))openStudio(lastPhoto);}public void onError(ImageCaptureException e){if(capturedBeauty){directorShotTaken=false;auto.setText("AI: RETRY");}finishCapture("Capture failed • tap shutter or AI to retry");}});}
  // On-device face landmarks guide restrained retouching. Never reshape features or change complexion.
  private void processBeauty(Uri original){
   status.setText("Original saved • AI beauty processing");beautyState.setText("AI BEAUTY • PROCESSING PORTRAIT");
