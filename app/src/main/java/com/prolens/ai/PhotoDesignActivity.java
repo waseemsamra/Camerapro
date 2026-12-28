@@ -32,7 +32,7 @@ public final class PhotoDesignActivity extends ComponentActivity {
  private Button before,after,save;private final Button[] tabs=new Button[4];
  private GridAdapter adapter;private SeekBar personScale;private ActivityResultLauncher<String[]> customPicker;
  private volatile boolean destroyed=false;private boolean saving=false,preparing=true,loadingBackground=false,backgroundReady=false;private int selectionRevision=0,tab=0;
- private Bitmap originalSubject;private PortraitBeauty.Geometry faceGeometry;private boolean faceChecked=false,faceDetecting=false,beautyWorking=false,beautyDirty=false;private int beautyRevision=0,smoothValue=0,glowValue=0,blushValue=0;
+ private Bitmap originalSubject;private PortraitBeauty.Geometry faceGeometry;private boolean faceChecked=false,faceDetecting=false,beautyWorking=false,beautyDirty=false;private int beautyRevision=0,smoothValue=0,glowValue=0,blushValue=0,lipValue=0,eyeValue=0,lipShade=1;
  private final android.os.Handler beautyHandler=new android.os.Handler(android.os.Looper.getMainLooper());private final Runnable beautyTask=()->launchBeauty();
  private String selectedId="",selectedName="",category="All";private Uri sourceUri;
  private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -104,13 +104,17 @@ public final class PhotoDesignActivity extends ComponentActivity {
   if(preparing||originalSubject==null){controls.addView(label("Prepare a clear portrait first.",13,SOFT));return;}
   if(!faceChecked){controls.addView(label("Finding facial features locally…",13,SOFT));ensureFace();return;}
   if(faceGeometry==null){controls.addView(label("No clear face detected. Use a well-lit, front-facing photo. No filter applied.",13,SOFT));controls.addView(button("Retry face detection",false,()->{faceChecked=false;showTab(3);}));return;}
-  controls.addView(label("Face only · natural retouch · original features preserved",12,SOFT));
-  LinearLayout presets=row();String[] names={"Off","Natural","Glow","Soft glam"};int[][] values={{0,0,0},{32,18,0},{38,45,8},{48,30,35}};
-  for(int i=0;i<names.length;i++){final int[] v=values[i];boolean active=smoothValue==v[0]&&glowValue==v[1]&&blushValue==v[2];Button b=button(names[i],active,()->{smoothValue=v[0];glowValue=v[1];blushValue=v[2];showTab(3);queueBeauty();});b.setTextSize(11);weight(presets,b);}controls.addView(presets);
-  seek("Skin smoothing",100,smoothValue,n->{smoothValue=n;queueBeauty();});
-  seek("Soft glow",100,glowValue,n->{glowValue=n;queueBeauty();});
+  controls.addView(label("Professional beauty · face detected",13,GOLD));
+  String[] names={"Off","Natural","Studio","Soft Glam","Editorial","Red Carpet"};
+  int[][] values={{0,0,0,0,0,1},{55,35,0,0,16,0},{76,55,12,10,40,0},{78,53,55,45,48,1},{65,62,24,48,75,2},{88,64,60,78,80,1}};
+  for(int rowIndex=0;rowIndex<2;rowIndex++){LinearLayout presets=row();for(int col=0;col<3;col++){int i=rowIndex*3+col;final int[] v=values[i];boolean active=smoothValue==v[0]&&glowValue==v[1]&&blushValue==v[2]&&lipValue==v[3]&&eyeValue==v[4]&&(lipValue==0||lipShade==v[5]);Button b=button(names[i],active,()->{smoothValue=v[0];glowValue=v[1];blushValue=v[2];lipValue=v[3];eyeValue=v[4];lipShade=v[5];showTab(3);queueBeauty();});b.setTextSize(12);weight(presets,b);}controls.addView(presets);}
+  Button compare=button("Face before / after",false,()->{canvas.beautyBefore=!canvas.beautyBefore;comparison(false);status.setText(canvas.beautyBefore?"Original face · same design":"Retouched face · same design");});controls.addView(compare,new LinearLayout.LayoutParams(-1,dp(44)));
+  seek("Skin retouch",100,smoothValue,n->{smoothValue=n;queueBeauty();});
+  seek("Studio glow",100,glowValue,n->{glowValue=n;queueBeauty();});
   seek("Cheek blush",100,blushValue,n->{blushValue=n;queueBeauty();});
-  Button compare=button("Compare face · original / retouched",false,()->{canvas.beautyBefore=!canvas.beautyBefore;comparison(false);status.setText(canvas.beautyBefore?"Original face · same design":"Retouched face · same design");});controls.addView(compare,new LinearLayout.LayoutParams(-1,dp(44)));
+  seek("Eye definition",100,eyeValue,n->{eyeValue=n;queueBeauty();});
+  seek("Lip tint",100,lipValue,n->{lipValue=n;queueBeauty();});
+  LinearLayout shades=row();String[] shadeNames={"Nude","Rose","Coral"};for(int i=0;i<3;i++){final int shade=i;Button b=button(shadeNames[i],lipShade==shade,()->{lipShade=shade;if(lipValue==0)lipValue=45;showTab(3);queueBeauty();});weight(shades,b);}controls.addView(shades);
  }
  private void ensureFace(){
   if(faceDetecting||faceChecked||preparing||originalSubject==null)return;
@@ -125,17 +129,17 @@ public final class PhotoDesignActivity extends ComponentActivity {
  }
  private void launchBeauty(){
   if(destroyed||saving||beautyWorking||!beautyDirty||faceGeometry==null)return;
-  beautyWorking=true;beautyDirty=false;final int revision=beautyRevision,sm=smoothValue,gl=glowValue,bl=blushValue;final Bitmap original=originalSubject;final PortraitBeauty.Geometry geometry=faceGeometry;
-  if(sm==0&&gl==0&&bl==0){deliverBeauty(revision,original);return;}
-  worker.execute(()->{Bitmap result=null;try{result=PortraitBeauty.render(original,geometry,sm,gl,bl);}catch(Exception|OutOfMemoryError ignored){}final Bitmap b=result;runOnUiThread(()->deliverBeauty(revision,b));});
+  beautyWorking=true;beautyDirty=false;final int revision=beautyRevision,sm=smoothValue,gl=glowValue,bl=blushValue,li=lipValue,ey=eyeValue,shade=lipShade;final Bitmap original=originalSubject;final PortraitBeauty.Geometry geometry=faceGeometry;
+  if(sm==0&&gl==0&&bl==0&&li==0&&ey==0){deliverBeauty(revision,original);return;}
+  worker.execute(()->{Bitmap result=null;try{result=PortraitBeauty.render(original,geometry,sm,gl,bl,li,ey,shade);}catch(Exception|OutOfMemoryError ignored){}final Bitmap b=result;runOnUiThread(()->deliverBeauty(revision,b));});
  }
  private void deliverBeauty(int revision,Bitmap result){
   beautyWorking=false;if(destroyed){if(result!=originalSubject)recycle(result);return;}
   if(revision!=beautyRevision){if(result!=originalSubject)recycle(result);beautyHandler.removeCallbacks(beautyTask);beautyHandler.post(beautyTask);return;}
   Bitmap old=canvas.design.subject;boolean failed=result==null;
-  if(failed){smoothValue=0;glowValue=0;blushValue=0;result=originalSubject;if(tab==3)showTab(3);}
+  if(failed){smoothValue=0;glowValue=0;blushValue=0;lipValue=0;eyeValue=0;result=originalSubject;if(tab==3)showTab(3);}
   canvas.design.subject=result;canvas.beautyBefore=false;comparison(false);if(old!=originalSubject&&old!=result)recycle(old);refresh();
-  if(failed)status.setText("Beauty preview unavailable · original face restored");
+  if(failed)status.setText("Beauty preview unavailable · original face restored");else status.setText(result==originalSubject?"Beauty off · original face":"Professional beauty applied · face only");
  }
  private void prepare(){
   worker.execute(()->{Bitmap source=null,person=null;String problem=null;try{source=PhotoStudio.load(getApplicationContext(),sourceUri,3000000);person=cutout(source);}catch(Exception|OutOfMemoryError e){problem=source==null?"Photo could not be read.":"Could not isolate a clear person. Choose another photo.";}
