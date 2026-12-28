@@ -81,9 +81,9 @@ class VideoTests(unittest.TestCase):
             self.assertEqual(result['template_id'],'pearl-beauty')
             self.assertIn('premium beauty studio',provider.call_args.args[1]['prompt'])
             self.assertTrue(provider.call_args.args[1]['keep_audio'])
-            self.assertEqual(db.call_args.kwargs['data']['p_name'],'AI template: Pearl Beauty')
-            self.assertEqual(db.call_args.kwargs['data']['p_scene'],'executive')
-            self.assertEqual(db.call_args.kwargs['data']['p_cost'],230)
+            self.assertEqual(db.call_args_list[0].kwargs['data']['p_name'],'AI template: Pearl Beauty')
+            self.assertEqual(db.call_args_list[0].kwargs['data']['p_scene'],'executive')
+            self.assertEqual(db.call_args_list[0].kwargs['data']['p_cost'],230)
     def test_manual_job_does_not_get_template_id(self):
         row={'id':JOB,'status':'completed','credits':230,'duration_ms':22570,'resolution':'720p','outfit_name':'Custom video outfit'}
         self.assertIsNone(v.response(row)['template_id'])
@@ -117,7 +117,7 @@ class VideoTests(unittest.TestCase):
         with patch.dict(sys.modules,{'fal_client':fake}),patch.object(v,'get_job',side_effect=[None,row]),patch.object(v,'probe',return_value=22570),patch.object(v.wardrobe,'call',return_value='reserved') as db,patch.object(v,'provider_request',return_value={'request_id':JOB}) as provider,patch.object(v,'patch_job') as patchjob:
             self.assertEqual(v.start(Handler(),'token',UID,RATES)['status'],'queued')
             params=provider.call_args.args[1]; self.assertTrue(params['keep_audio']);self.assertNotIn('duration',params);self.assertEqual(params['resolution'],'720p');self.assertIn('black silk',params['prompt'])
-            self.assertEqual(db.call_args.kwargs['data']['p_cost'],230);patchjob.assert_called_once()
+            self.assertEqual(db.call_args_list[0].kwargs['data']['p_cost'],230);patchjob.assert_called_once()
     def test_provider_timeout_does_not_refund_or_retry(self):
         row={'id':JOB,'status':'submission_unknown','credits':230,'duration_ms':22570,'resolution':'720p'}
         fake=types.SimpleNamespace(upload_file=MagicMock(return_value='https://v3b.fal.media/source.mp4'))
@@ -133,4 +133,29 @@ class VideoTests(unittest.TestCase):
         completed=dict(row,status='completed',result_url='https://v3b.fal.media/result.mp4')
         with patch.object(v,'provider_request',side_effect=[{'status':'COMPLETED'},{'video':{'url':completed['result_url']}}]) as provider,patch.object(v,'get_job',return_value=completed),patch.object(v,'patch_job'),patch.object(v,'finish') as finish:
             self.assertEqual(v.refresh(UID,row)['video_url'],completed['result_url']);finish.assert_called_once_with(UID,JOB,True,completed['result_url']);self.assertEqual(provider.call_args_list[0].args[0],v.QUEUE+'/requests/'+JOB+'/status')
+    def test_budget_uses_conservative_rate_and_shared_rpc(self):
+        s=v.settings(BASE,'token',RATES)
+        with patch.dict(os.environ,{},clear=True),patch.object(v.wardrobe,'call',return_value='reserved') as db:
+            self.assertEqual(v.reserve_provider_budget(JOB,s),'reserved')
+            self.assertEqual(db.call_args.kwargs['data'],{'p_job':JOB,'p_cost_milli':4324,'p_day_limit_milli':25000,'p_month_limit_milli':250000})
+    def test_invalid_or_zero_budget_fails_closed(self):
+        s=v.settings(BASE,'token',RATES)
+        for env in [{'PROLENS_VIDEO_DAILY_BUDGET_MILLI_USD':'0'},{'PROLENS_VIDEO_DAILY_BUDGET_MILLI_USD':'bad'},{'PROLENS_VIDEO_MONTHLY_BUDGET_MILLI_USD':'10'}]:
+            with patch.dict(os.environ,env,clear=True),patch.object(v.wardrobe,'call') as db:
+                self.assertEqual(v.reserve_provider_budget(JOB,s),'blocked');db.assert_not_called()
+    def test_rejected_budget_never_uploads_or_calls_provider(self):
+        fake=types.SimpleNamespace(upload_file=MagicMock())
+        with patch.dict(sys.modules,{'fal_client':fake}),patch.object(v,'get_job',return_value=None),patch.object(v,'probe',return_value=22570),patch.object(v.wardrobe,'call',return_value='reserved'),patch.object(v,'reserve_provider_budget',return_value='blocked'),patch.object(v,'provider_request') as provider,patch.object(v,'finish') as finish:
+            with self.assertRaises(v.Problem) as e:v.start(Handler(),'token',UID,RATES)
+            self.assertEqual(e.exception.status,429);finish.assert_called_once_with(UID,JOB,False);provider.assert_not_called();fake.upload_file.assert_not_called()
+    def test_budget_database_failure_never_submits(self):
+        with patch.object(v,'get_job',return_value=None),patch.object(v,'probe',return_value=22570),patch.object(v.wardrobe,'call',return_value='reserved'),patch.object(v,'reserve_provider_budget',side_effect=OSError()),patch.object(v,'provider_request') as provider,patch.object(v,'finish') as finish:
+            with self.assertRaises(v.Problem) as e:v.start(Handler(),'token',UID,RATES)
+            self.assertEqual(e.exception.status,503);finish.assert_called_once_with(UID,JOB,False);provider.assert_not_called()
+    def test_provider_definite_rejection_releases_budget_but_timeout_does_not(self):
+        fake=types.SimpleNamespace(upload_file=MagicMock(return_value='https://v3b.fal.media/source.mp4'))
+        error=urllib.error.HTTPError('https://queue.fal.run',403,'error',{},None)
+        with patch.dict(sys.modules,{'fal_client':fake}),patch.object(v,'get_job',return_value=None),patch.object(v,'probe',return_value=22570),patch.object(v.wardrobe,'call',return_value='reserved'),patch.object(v,'provider_request',side_effect=error),patch.object(v,'release_provider_budget') as release,patch.object(v,'finish') as finish:
+            with self.assertRaises(v.Problem) as e:v.start(Handler(),'token',UID,RATES)
+            self.assertEqual(e.exception.status,503);finish.assert_called_once_with(UID,JOB,False);release.assert_called_once_with(JOB)
 if __name__=='__main__':unittest.main()

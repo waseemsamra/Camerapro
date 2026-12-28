@@ -500,6 +500,36 @@ def finish(uid, ident, success, url=None):
                   data={"p_user":uid,"p_job":ident,"p_success":success,"p_url":url})
 
 
+def provider_budget_limits():
+    # Global protective estimated ceilings, not auto-recharge or authorization to spend.
+    try:
+        day=int(os.getenv("PROLENS_VIDEO_DAILY_BUDGET_MILLI_USD","25000"))
+        month=int(os.getenv("PROLENS_VIDEO_MONTHLY_BUDGET_MILLI_USD","250000"))
+        if not 0<=day<=100000000 or not 0<=month<=1000000000 or day>month:
+            raise ValueError()
+        return day,month
+    except (TypeError,ValueError):
+        # Invalid configuration fails closed.
+        return 0,0
+
+
+def reserve_provider_budget(ident,s):
+    day,month=provider_budget_limits()
+    amount=math.ceil(s["duration_ms"]/1000)*RATES[s["resolution"]]
+    if amount>day or amount>month:
+        return "blocked"
+    return wardrobe.call("/rest/v1/rpc/prolens_reserve_provider_video_budget",method="POST",admin=True,
+        data={"p_job":ident,"p_cost_milli":amount,"p_day_limit_milli":day,"p_month_limit_milli":month})
+
+
+def release_provider_budget(ident):
+    try:
+        wardrobe.call("/rest/v1/rpc/prolens_release_provider_video_budget",method="POST",admin=True,data={"p_job":ident})
+    except Exception:
+        # Fail safe: if release fails, keep the estimate reserved. No duplicate provider call.
+        print(json.dumps({"event":"video_budget_release_deferred"}),flush=True)
+
+
 def safe_result_url(value):
     if not isinstance(value, str) or len(value) > 3000:
         raise ValueError("invalid output URL")
@@ -616,6 +646,16 @@ def start(h, token, uid, rates):
             return response(get_job(uid,ident))
         if reserved != "reserved":
             raise Problem(402,"Active membership, outfit license and sufficient credits are required")
+        # Reserve an estimated provider spend globally before any provider upload or inference.
+        # The database transaction covers multiple replicas, admin and every pilot account.
+        try:
+            provider_budget=reserve_provider_budget(ident,s)
+        except Exception:
+            finish(uid,ident,False)
+            raise Problem(503,"AI spending check unavailable; your reserved ProLens credits were returned")
+        if provider_budget!="reserved":
+            finish(uid,ident,False)
+            raise Problem(429,"AI video budget limit reached; no provider charge was started")
         try:
             import fal_client
             video_url=safe_result_url(fal_client.upload_file(temp))
@@ -624,15 +664,20 @@ def start(h, token, uid, rates):
             if garment:
                 inputs["image_urls"]=[safe_result_url(fal_client.upload(garment,"image/jpeg"))]
         except Exception:
-            # Definitely before inference submission, safe to refund.
+            # Definitely before inference submission, safe to release the budget and refund.
+            release_provider_budget(ident)
             finish(uid,ident,False)
             raise Problem(502,"Video upload to AI provider failed; reserved credits refunded")
         try:
             accepted=provider_request("https://queue.fal.run/"+MODEL,inputs)
             request_id=provider_id(accepted["request_id"])
         except urllib.error.HTTPError as exc:
-            if exc.code in (400,401,403,404,422,429):
+            if exc.code in (400,401,402,403,404,422,429):
+                release_provider_budget(ident)
                 finish(uid,ident,False)
+                print(json.dumps({"event":"video_provider_rejected","http_status":exc.code}),flush=True)
+                if exc.code in (401,402,403):
+                    raise Problem(503,"AI provider account unavailable; reserved ProLens credits returned. Try later or contact support.")
                 raise Problem(502,"AI provider rejected the generation; reserved credits refunded")
             patch_job(uid,ident,{"status":"submission_unknown"},"submitting")
             return response(get_job(uid,ident))

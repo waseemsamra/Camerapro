@@ -27,8 +27,8 @@ public final class SmartTemplatesActivity extends ComponentActivity {
  private static final int BG=0xff101114,PANEL=0xff1c1e23,GOLD=0xffe5c68c,FG=0xfff5f3ef,SOFT=0xffb4b6bd;
  private SmartTemplates.Theme selected=SmartTemplates.CATALOG[0];
  private final LinearLayout[] cards=new LinearLayout[SmartTemplates.CATALOG.length];
- private ActivityResultLauncher<Intent> picker;private String pendingTemplate;private boolean choosing,pendingAi;
- private Dialog previewDialog;private Button use,aiUse;private TextView previewFeedback,galleryFeedback,themeCount;
+ private ActivityResultLauncher<Intent> picker;private String pendingTemplate;private boolean choosing,pendingAi,pendingLocal;
+ private Dialog previewDialog,localDialog;private Button use,aiUse,localUse;private TextView previewFeedback,galleryFeedback,themeCount;
  private LinearLayout grid,categoryRow;private ScrollView galleryScroll;private EditText search;private String category="All",query="";
  private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  private GradientDrawable shape(int fill,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(14));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
@@ -37,21 +37,22 @@ public final class SmartTemplatesActivity extends ComponentActivity {
  private LinearLayout column(){LinearLayout col=new LinearLayout(this);col.setOrientation(1);return col;}
  private LinearLayout header(String name,Runnable onBack){LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);Button back=button("‹",false,onBack);back.setContentDescription("Back");bar.addView(back,new LinearLayout.LayoutParams(dp(48),dp(48)));TextView label=text(name,22,GOLD,true);label.setPadding(dp(12),0,0,0);bar.addView(label,new LinearLayout.LayoutParams(0,-2,1));return bar;}
  private void status(String msg){if(previewFeedback!=null)previewFeedback.setText(msg);if(galleryFeedback!=null)galleryFeedback.setText(msg);}
- private void resetUse(){if(use!=null){use.setEnabled(!choosing);use.setText(choosing&&!pendingAi?"Opening videos…":"Motion only · Free");}if(aiUse!=null){aiUse.setEnabled(!choosing);aiUse.setText(choosing&&pendingAi?"Opening videos…":"AI transform · Outfit + scene");}}
+ private void resetUse(){if(use!=null){use.setEnabled(!choosing);use.setText(choosing&&!pendingAi&&!pendingLocal?"Opening videos…":"Motion only · Free");}if(aiUse!=null){aiUse.setEnabled(!choosing);aiUse.setText(choosing&&pendingAi?"Opening videos…":"AI transform · Outfit + scene");}if(localUse!=null){localUse.setEnabled(!choosing);localUse.setText(choosing&&pendingLocal?"Opening videos…":"Free preview · Your video");}}
  @Override public void onCreate(Bundle state){super.onCreate(state);
-  if(state!=null){category=state.getString("category","All");query=state.getString("query","");SmartTemplates.Theme restored=SmartTemplates.find(state.getString("selected_template"));if(restored!=null)selected=restored;pendingTemplate=state.getString("pending_template");pendingAi=state.getBoolean("pending_ai");choosing=pendingTemplate!=null;}
+  if(state!=null){category=state.getString("category","All");query=state.getString("query","");SmartTemplates.Theme restored=SmartTemplates.find(state.getString("selected_template"));if(restored!=null)selected=restored;pendingTemplate=state.getString("pending_template");pendingAi=state.getBoolean("pending_ai");pendingLocal=state.getBoolean("pending_local");choosing=pendingTemplate!=null;}
   picker=registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),result->{
-   choosing=false;String id=pendingTemplate!=null?pendingTemplate:selected.id;boolean ai=pendingAi;pendingTemplate=null;pendingAi=false;resetUse();
+   choosing=false;String id=pendingTemplate!=null?pendingTemplate:selected.id;boolean ai=pendingAi,local=pendingLocal;pendingTemplate=null;pendingAi=false;pendingLocal=false;resetUse();
    Intent data=result.getData();Uri uri=data==null?null:data.getData();
    if(result.getResultCode()!=Activity.RESULT_OK||uri==null){status("No video selected. You can try again.");return;}
    try{
-    if(ai){Intent request=new Intent();request.putExtra("smart_template",id);request.setData(uri);request.setClipData(android.content.ClipData.newRawUri("Selected video",uri));request.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);setResult(Activity.RESULT_OK,request);if(previewDialog!=null)previewDialog.dismiss();finish();return;}
+    if(local){SmartTemplates.Theme t=SmartTemplates.find(id);if(t==null)return;if(previewDialog!=null)previewDialog.dismiss();if(localDialog!=null)localDialog.dismiss();localDialog=LocalTemplatePreview.show(this,uri,t,getCallingActivity()==null?null:()->returnAi(uri,id));return;}
+    if(ai){returnAi(uri,id);return;}
     Intent edit=new Intent(this,VideoEditActivity.class);edit.putExtra("smart_template",id);edit.setData(uri);edit.setClipData(android.content.ClipData.newRawUri("Selected video",uri));edit.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
     if(previewDialog!=null)previewDialog.dismiss();status("Opening selected template…");startActivity(edit);
    }catch(Exception ex){status("Could not open this video. Choose a different video.");android.util.Log.w("ProLensTemplates","Open editor failed",ex);}
   });
   LinearLayout root=column();root.setBackgroundColor(BG);root.setPadding(dp(12),dp(8),dp(12),dp(8));root.addView(header("Smart Templates",this::finish));
-  galleryFeedback=text("AI outfit + scene · Free motion-only editing",13,SOFT,false);galleryFeedback.setPadding(dp(4),dp(6),dp(4),dp(6));root.addView(galleryFeedback);
+  galleryFeedback=text("Free personal preview · AI outfit + scene · Motion editing",13,SOFT,false);galleryFeedback.setPadding(dp(4),dp(6),dp(4),dp(6));root.addView(galleryFeedback);
   search=new EditText(this);search.setSingleLine(true);search.setTextSize(14);search.setTextColor(FG);search.setHintTextColor(SOFT);search.setHint("Search by theme, outfit or scene");search.setPadding(dp(12),dp(8),dp(12),dp(8));search.setBackground(shape(PANEL,0xff34363c));search.setText(query);root.addView(search,new LinearLayout.LayoutParams(-1,dp(46)));
   HorizontalScrollView categoryStrip=new HorizontalScrollView(this);categoryStrip.setHorizontalScrollBarEnabled(false);categoryStrip.setFillViewport(false);categoryRow=new LinearLayout(this);categoryRow.setGravity(Gravity.CENTER_VERTICAL);categoryStrip.addView(categoryRow,new HorizontalScrollView.LayoutParams(-2,-2));root.addView(categoryStrip,new LinearLayout.LayoutParams(-1,-2));
   themeCount=text("",12,SOFT,false);themeCount.setPadding(dp(4),dp(2),0,dp(3));root.addView(themeCount);
@@ -96,20 +97,22 @@ public final class SmartTemplatesActivity extends ComponentActivity {
   LinearLayout.LayoutParams previewParams=new LinearLayout.LayoutParams(-1,0,1);previewParams.setMargins(0,dp(4),0,dp(6));root.addView(player,previewParams);
   TextView look=text("Outfit: "+theme.outfit+"\nScene: "+theme.background,12,FG,false);look.setMaxLines(4);look.setEllipsize(android.text.TextUtils.TruncateAt.END);root.addView(look);
   previewFeedback=text("Sample look · AI transformation uses credits and can vary. Motion-only keeps your original clothing and scene.",12,SOFT,false);previewFeedback.setMaxLines(3);root.addView(previewFeedback);
-  aiUse=button("AI transform · Outfit + scene",true,()->chooseVideo(true));LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,dp(52));ap.topMargin=dp(6);root.addView(aiUse,ap);
-  use=button("Motion only · Free",false,()->chooseVideo(false));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(48));bp.topMargin=dp(6);root.addView(use,bp);resetUse();
-  dialog.setOnDismissListener(d->{if(previewDialog==dialog){previewDialog=null;use=null;aiUse=null;previewFeedback=null;}});
+  localUse=button("Free preview · Your video",true,()->chooseVideo(false,true));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(48));lp.topMargin=dp(5);root.addView(localUse,lp);
+  aiUse=button("AI transform · Outfit + scene",false,()->chooseVideo(true,false));LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,dp(52));ap.topMargin=dp(6);root.addView(aiUse,ap);
+  use=button("Motion only · Free",false,()->chooseVideo(false,false));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,dp(48));bp.topMargin=dp(6);root.addView(use,bp);resetUse();
+  dialog.setOnDismissListener(d->{if(previewDialog==dialog){previewDialog=null;use=null;aiUse=null;localUse=null;previewFeedback=null;}});
   StudioSafeArea.show(dialog,root,BG);
  }
- private void chooseVideo(boolean ai){
-  if(choosing||isFinishing())return;if(ai&&getCallingActivity()==null){status("Open Smart Templates from ProLens Studio to use AI transformation.");return;}choosing=true;pendingTemplate=selected.id;pendingAi=ai;resetUse();status("Choose a video from your gallery.");
+ private void returnAi(Uri uri,String id){if(isFinishing())return;Intent request=new Intent();request.putExtra("smart_template",id);request.setData(uri);request.setClipData(android.content.ClipData.newRawUri("Selected video",uri));request.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);setResult(Activity.RESULT_OK,request);if(previewDialog!=null)previewDialog.dismiss();if(localDialog!=null)localDialog.dismiss();finish();}
+ private void chooseVideo(boolean ai,boolean local){
+  if(choosing||isFinishing())return;if(ai&&getCallingActivity()==null){status("Open Smart Templates from ProLens Studio to use AI transformation.");return;}choosing=true;pendingTemplate=selected.id;pendingAi=ai;pendingLocal=local;resetUse();status("Choose a video from your gallery.");
   try{
    Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("video/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);picker.launch(i);
   }catch(Exception first){
    try{Intent fallback=new Intent(Intent.ACTION_GET_CONTENT);fallback.setType("video/*");fallback.addCategory(Intent.CATEGORY_OPENABLE);fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);picker.launch(fallback);}
-   catch(Exception second){choosing=false;pendingTemplate=null;pendingAi=false;resetUse();status("Video picker unavailable. Please try again.");android.util.Log.w("ProLensTemplates","Picker failed",second);}
+   catch(Exception second){choosing=false;pendingTemplate=null;pendingAi=false;pendingLocal=false;resetUse();status("Video picker unavailable. Please try again.");android.util.Log.w("ProLensTemplates","Picker failed",second);}
   }
  }
- @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("selected_template",selected.id);state.putString("category",category);state.putString("query",query);state.putString("pending_template",pendingTemplate);state.putBoolean("pending_ai",pendingAi);state.putBoolean("preview_open",previewDialog!=null);}
- @Override protected void onDestroy(){if(previewDialog!=null)previewDialog.dismiss();super.onDestroy();}
+ @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("selected_template",selected.id);state.putString("category",category);state.putString("query",query);state.putString("pending_template",pendingTemplate);state.putBoolean("pending_ai",pendingAi);state.putBoolean("pending_local",pendingLocal);state.putBoolean("preview_open",previewDialog!=null);}
+ @Override protected void onDestroy(){if(previewDialog!=null)previewDialog.dismiss();if(localDialog!=null)localDialog.dismiss();super.onDestroy();}
 }
