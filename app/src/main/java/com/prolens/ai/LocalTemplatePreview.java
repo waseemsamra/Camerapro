@@ -18,7 +18,6 @@ import com.google.mlkit.vision.segmentation.SegmentationMask;
 import com.google.mlkit.vision.segmentation.Segmenter;
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions;
 import java.io.InputStream;
-import java.nio.ByteBuffer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -64,7 +63,7 @@ final class LocalTemplatePreview {
     SegmentationMask mask=Tasks.await(seg.process(InputImage.fromBitmap(src,0)),25,TimeUnit.SECONDS);
     output=compose(src,mask);
    }finally{seg.close();}
-  }catch(Exception e){error=src==null?"Unable to read this video. Try another clip.":"Could not isolate a person in this frame. Choose another frame with a visible person.";}
+  }catch(Exception|OutOfMemoryError e){error=src==null?"Unable to read this video. Try another clip.":"Could not isolate a person in this frame. Choose another frame with a visible person.";}
    final Bitmap a=src,b=output;final String problem=error;
    main.post(()->{if(closed){recycle(a);recycle(b);return;}viewer.setImageDrawable(null);recycle(original);recycle(composite);original=a;composite=b;busy=false;change.setEnabled(true);before.setEnabled(a!=null);after.setEnabled(b!=null);feedback.setText(problem==null?"Your background preview · Before / After":problem);display(b!=null);});
   });
@@ -78,11 +77,9 @@ final class LocalTemplatePreview {
   }
  }
  private Bitmap compose(Bitmap src,SegmentationMask mask)throws Exception{
-  int w=src.getWidth(),h=src.getHeight(),mw=mask.getWidth(),mh=mask.getHeight();if(mw<=0||mh<=0||mw*mh>4000000)throw new IllegalArgumentException("Invalid mask");
-  ByteBuffer data=mask.getBuffer();data.rewind();float[] confidence=new float[mw*mh];int people=0;
-  for(int i=0;i<confidence.length;i++){confidence[i]=data.getFloat();if(confidence[i]>.55f)people++;}
-  if(people<confidence.length*.015f||people>confidence.length*.98f)throw new IllegalArgumentException("No useful portrait mask");
-  Bitmap result=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);try{
+  int w=src.getWidth(),h=src.getHeight();
+  Bitmap result=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);Bitmap person=null;
+  try{
    ThemeBackgrounds.Tile tile=ThemeBackgrounds.locate(theme.id);
    try(InputStream stream=host.getAssets().open(tile.asset)){
     Bitmap atlas=BitmapFactory.decodeStream(stream);if(atlas==null)throw new IllegalArgumentException("Background unavailable");
@@ -93,11 +90,11 @@ final class LocalTemplatePreview {
      Rect crop=new Rect(Math.round(cell.left),Math.round(cell.top),Math.round(cell.right),Math.round(cell.bottom));new Canvas(result).drawBitmap(atlas,crop,new Rect(0,0,w,h),new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG));
     }finally{atlas.recycle();}
    }
-   int[] fg=new int[w*h],bg=new int[w*h];src.getPixels(fg,0,w,0,0,w,h);result.getPixels(bg,0,w,0,0,w,h);
-   for(int y=0;y<h;y++){int my=Math.min(mh-1,y*mh/h);for(int x=0;x<w;x++){
-    int mx=Math.min(mw-1,x*mw/w);float a=Math.max(0,Math.min(1,(confidence[my*mw+mx]-.20f)/.60f));a=a*a*(3-2*a);int i=y*w+x,p=fg[i],q=bg[i],r=Math.round(Color.red(p)*a+Color.red(q)*(1-a)),g=Math.round(Color.green(p)*a+Color.green(q)*(1-a)),b=Math.round(Color.blue(p)*a+Color.blue(q)*(1-a));bg[i]=Color.rgb(r,g,b);
-   }}
-   result.setPixels(bg,0,w,0,0,w,h);SmartTemplates.draw(new Canvas(result),w,h,theme,theme.title,theme.subtitle,1750000,6000000);return result;
-  }catch(Exception e){result.recycle();throw e;}
+   person=NaturalMatte.extract(src,mask);
+   SceneBlend.Profile profile=SceneBlend.estimate(person,result);
+   SceneBlend.drawSubject(new Canvas(result),person,new RectF(0,0,w,h),profile,.8f,.30f);
+   SmartTemplates.draw(new Canvas(result),w,h,theme,theme.title,theme.subtitle,1750000,6000000);return result;
+
+  }catch(Exception|OutOfMemoryError e){result.recycle();throw e;}finally{recycle(person);}
  }
 }

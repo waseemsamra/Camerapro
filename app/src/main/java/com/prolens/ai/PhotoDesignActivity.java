@@ -20,7 +20,6 @@ import com.google.mlkit.vision.segmentation.SegmentationMask;
 import com.google.mlkit.vision.segmentation.Segmenter;
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions;
 import java.io.InputStream;
-import java.nio.ByteBuffer;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -83,7 +82,14 @@ public final class PhotoDesignActivity extends ComponentActivity {
   }
  }
  private SeekBar seek(String title,int max,int init,java.util.function.IntConsumer callback){controls.addView(label(title,13,FG));SeekBar s=new SeekBar(this);s.setMax(max);s.setProgress(init);s.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD));s.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));controls.addView(s,new LinearLayout.LayoutParams(-1,dp(39)));s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int n,boolean user){if(user&&!saving){callback.accept(n);comparison(false);}}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});return s;}
- private void personPanel(){controls.addView(label("Drag the person on the photo. Pinch or adjust size.",13,SOFT));personScale=seek("Person size",165,Math.round(canvas.design.personScale*100)-35,n->{canvas.design.personScale=(n+35)/100f;canvas.invalidate();});Button reset=button("Reset person",false,()->{canvas.design.personX=.5f;canvas.design.personY=.5f;canvas.design.personScale=1;personScale.setProgress(65);comparison(false);});controls.addView(reset,new LinearLayout.LayoutParams(-1,dp(42)));}
+ private void personPanel(){
+  controls.addView(label("Drag or pinch the person. Match lighting to the scene.",13,SOFT));
+  personScale=seek("Person size",165,Math.round(canvas.design.personScale*100)-35,n->{canvas.design.personScale=(n+35)/100f;canvas.invalidate();});
+  seek("Natural light match",100,Math.round(canvas.design.lightMatch*100),n->{canvas.design.lightMatch=n/100f;canvas.invalidate();});
+  seek("Ground shadow · full body",100,Math.round(canvas.design.groundShadow*100),n->{canvas.design.groundShadow=n/100f;canvas.invalidate();});
+  Button reset=button("Reset person & blend",false,()->{canvas.design.personX=.5f;canvas.design.personY=.5f;canvas.design.personScale=1;canvas.design.lightMatch=.8f;canvas.design.groundShadow=.30f;showTab(1);comparison(false);});
+  controls.addView(reset,new LinearLayout.LayoutParams(-1,dp(42)));
+ }
  private void textPanel(){
   controls.addView(label("Add text and drag it on the photo",13,SOFT));
   EditText field=new EditText(this);field.setSingleLine(false);field.setMaxLines(3);field.setTextColor(FG);field.setHintTextColor(SOFT);field.setHint("Enter text");field.setTextSize(15);field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(120)});field.setText(canvas.design.text);controls.addView(field,new LinearLayout.LayoutParams(-1,dp(50)));
@@ -133,26 +139,25 @@ public final class PhotoDesignActivity extends ComponentActivity {
  }
  private void prepare(){
   worker.execute(()->{Bitmap source=null,person=null;String problem=null;try{source=PhotoStudio.load(getApplicationContext(),sourceUri,3000000);person=cutout(source);}catch(Exception|OutOfMemoryError e){problem=source==null?"Photo could not be read.":"Could not isolate a clear person. Choose another photo.";}
-   final Bitmap s=source,p=person;final String error=problem;runOnUiThread(()->{if(destroyed){recycle(s);recycle(p);return;}preparing=false;canvas.design.source=s;canvas.design.subject=p;canvas.design.unretouchedSubject=p;originalSubject=p;canvas.invalidate();if(tab==3)showTab(3);if(error!=null){status.setText(error);save.setEnabled(false);}else refresh();});
+   final Bitmap s=source,p=person;final String error=problem;runOnUiThread(()->{if(destroyed){recycle(s);recycle(p);return;}preparing=false;canvas.design.source=s;canvas.design.subject=p;canvas.design.unretouchedSubject=p;originalSubject=p;if(canvas.design.background!=null)canvas.design.blendProfile=SceneBlend.estimate(p,canvas.design.background);canvas.invalidate();if(tab==3)showTab(3);if(error!=null){status.setText(error);save.setEnabled(false);}else refresh();});
   });
  }
  static Bitmap cutout(Bitmap source)throws Exception{
   int w=source.getWidth(),h=source.getHeight();float factor=Math.min(1f,960f/Math.max(w,h));
   Bitmap small=Bitmap.createScaledBitmap(source,Math.max(1,Math.round(w*factor)),Math.max(1,Math.round(h*factor)),true);
-  Segmenter seg=Segmentation.getClient(new SelfieSegmenterOptions.Builder().setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE).build());
-  float[] values;int mw,mh;try{SegmentationMask mask=Tasks.await(seg.process(InputImage.fromBitmap(small,0)),25,TimeUnit.SECONDS);mw=mask.getWidth();mh=mask.getHeight();if(mw<1||mh<1||(long)mw*mh>4000000)throw new IllegalArgumentException("Mask unavailable");values=new float[mw*mh];ByteBuffer buffer=mask.getBuffer();buffer.rewind();int count=0;for(int i=0;i<values.length;i++){values[i]=buffer.getFloat();if(values[i]>.55f)count++;}if(count<values.length*.015f||count>values.length*.985f)throw new IllegalArgumentException("No useful person mask");}
-  finally{seg.close();if(small!=source)small.recycle();}
-  Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);out.setHasAlpha(true);
-  try{int[] row=new int[w];for(int y=0;y<h;y++){source.getPixels(row,0,w,0,y,w,1);float py=y*(mh-1f)/Math.max(1,h-1);int y0=(int)py,y1=Math.min(mh-1,y0+1);float fy=py-y0;
-   for(int x=0;x<w;x++){float px=x*(mw-1f)/Math.max(1,w-1);int x0=(int)px,x1=Math.min(mw-1,x0+1);float fx=px-x0;float a=(values[y0*mw+x0]*(1-fx)+values[y0*mw+x1]*fx)*(1-fy)+(values[y1*mw+x0]*(1-fx)+values[y1*mw+x1]*fx)*fy;a=Math.max(0,Math.min(1,(a-.20f)/.60f));a=a*a*(3-2*a);row[x]=(Math.round(a*255)<<24)|(row[x]&0xffffff);}out.setPixels(row,0,w,0,y,w,1);}
-  return out;}catch(RuntimeException|OutOfMemoryError e){out.recycle();throw e;}
+  Segmenter seg=null;
+  try{
+   seg=Segmentation.getClient(new SelfieSegmenterOptions.Builder().setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE).build());
+   SegmentationMask mask=Tasks.await(seg.process(InputImage.fromBitmap(small,0)),25,TimeUnit.SECONDS);
+   return NaturalMatte.extract(source,mask);
+  }finally{if(seg!=null)seg.close();if(small!=source)small.recycle();}
  }
  private Bitmap decodeAtlas(String path)throws Exception{try(InputStream stream=getAssets().open(path)){Bitmap b=BitmapFactory.decodeStream(stream);if(b==null)throw new IllegalArgumentException("Background missing");return b;}}
  private static Bitmap crop(Bitmap atlas,ThemeBackgrounds.Tile tile){int w=atlas.getWidth(),h=atlas.getHeight(),l=Math.round(tile.column*w/5f)+4,t=Math.round(tile.row*h/2f)+4,r=Math.round((tile.column+1)*w/5f)-4,b=Math.round((tile.row+1)*h/2f)-4;return Bitmap.createBitmap(atlas,l,t,r-l,b-t);}
  private Bitmap plate(String id)throws Exception{ThemeBackgrounds.Tile tile=ThemeBackgrounds.locate(id);Bitmap atlas=decodeAtlas(tile.asset);try{return crop(atlas,tile);}finally{atlas.recycle();}}
  private void choosePreset(PhotoBackgroundCatalog.Entry entry){if(saving)return;selectedId=entry.id;selectedName=entry.name;loadingBackground=true;backgroundReady=false;save.setEnabled(false);status.setText("Opening "+entry.name+"…");if(adapter!=null)adapter.notifyDataSetChanged();final int v=++selectionRevision;worker.execute(()->{Bitmap b=null;try{b=plate(entry.id);}catch(Exception|OutOfMemoryError ignored){}deliverBackground(v,b);});}
  private void chooseCustom(Uri uri){if(saving)return;selectedId="";selectedName="My gallery background";loadingBackground=true;backgroundReady=false;save.setEnabled(false);status.setText("Opening your background locally…");if(adapter!=null)adapter.notifyDataSetChanged();final int v=++selectionRevision;worker.execute(()->{Bitmap b=null;try{b=PhotoStudio.load(getApplicationContext(),uri,3000000);}catch(Exception|OutOfMemoryError ignored){}deliverBackground(v,b);});}
- private void deliverBackground(int rev,Bitmap bitmap){runOnUiThread(()->{if(destroyed||rev!=selectionRevision){recycle(bitmap);return;}loadingBackground=false;if(bitmap==null){status.setText("Could not open background. Select another scene.");save.setEnabled(false);return;}backgroundReady=true;Bitmap old=canvas.design.background;canvas.design.background=bitmap;comparison(false);recycle(old);if(!preparing&&canvas.design.subject==null)status.setText("No clear person detected. Choose another photo.");else refresh();});}
+ private void deliverBackground(int rev,Bitmap bitmap){runOnUiThread(()->{if(destroyed||rev!=selectionRevision){recycle(bitmap);return;}loadingBackground=false;if(bitmap==null){status.setText("Could not open background. Select another scene.");save.setEnabled(false);return;}backgroundReady=true;Bitmap old=canvas.design.background;canvas.design.background=bitmap;canvas.design.blendProfile=SceneBlend.estimate(canvas.design.unretouchedSubject,bitmap);comparison(false);recycle(old);if(!preparing&&canvas.design.subject==null)status.setText("No clear person detected. Choose another photo.");else refresh();});}
  private void loadThumbs(){thumbWorker.execute(()->{Bitmap atlas=null;String last="";try{for(PhotoBackgroundCatalog.Entry e:PhotoBackgroundCatalog.ALL){if(destroyed||Thread.currentThread().isInterrupted())break;ThemeBackgrounds.Tile tile=ThemeBackgrounds.locate(e.id);if(!last.equals(tile.asset)){recycle(atlas);atlas=decodeAtlas(tile.asset);last=tile.asset;}Bitmap p=crop(atlas,tile),thumb=Bitmap.createScaledBitmap(p,140,140,true);if(p!=thumb)p.recycle();runOnUiThread(()->{if(destroyed){recycle(thumb);return;}thumbs[e.index]=thumb;if(adapter!=null&&(e.index%5==4||e.index==thumbs.length-1))adapter.notifyDataSetChanged();});}}catch(Exception|OutOfMemoryError ignored){}finally{recycle(atlas);}});}
  private void save(){if(saving||preparing||loadingBackground||beautyWorking||beautyDirty||!backgroundReady||canvas.design.subject==null||canvas.design.background==null)return;saving=true;canvas.enabled=false;canvas.beautyBefore=false;comparison(false);save.setEnabled(false);status.setText("Saving your photo design…");PhotoDesignCanvas.Design snapshot=canvas.design.copy();worker.execute(()->{Bitmap result=null;Uri uri=null;try{int w=snapshot.source.getWidth(),h=snapshot.source.getHeight();result=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);PhotoDesignCanvas.drawScene(new Canvas(result),new RectF(0,0,w,h),snapshot,false);uri=PhotoStudio.save(getApplicationContext(),result,"ProLens_Design");}catch(Exception|OutOfMemoryError ignored){}finally{recycle(result);}final Uri done=uri;runOnUiThread(()->{if(destroyed)return;saving=false;canvas.enabled=true;refresh();if(done==null)status.setText("Could not save photo. Try again.");else{setResult(RESULT_OK,new Intent().setData(done).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));status.setText("Saved to gallery · Original kept");Toast.makeText(this,"Photo design saved",Toast.LENGTH_SHORT).show();}});});}
  private static void recycle(Bitmap b){if(b!=null&&!b.isRecycled())b.recycle();}
