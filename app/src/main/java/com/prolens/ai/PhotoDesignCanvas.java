@@ -13,11 +13,11 @@ import android.view.View;
 final class PhotoDesignCanvas extends View {
  static final int PERSON=1,TEXT=2;
  static final class Design {
-  Bitmap source,subject,unretouchedSubject,background;
+  Bitmap source,subject,unretouchedSubject,background;Bitmap[] blurredBackgrounds;int backgroundBlur=0;
   float personX=.5f,personY=.5f,personScale=1f,textX=.5f,textY=.82f,textSize=.065f;
   SceneBlend.Profile blendProfile;float lightMatch=.8f,groundShadow=.30f;
   String text="",font="sans-serif";int textColor=Color.WHITE;boolean bold=true;
-  Design copy(){Design d=new Design();d.source=source;d.subject=subject;d.unretouchedSubject=unretouchedSubject;d.background=background;d.blendProfile=blendProfile;d.lightMatch=lightMatch;d.groundShadow=groundShadow;d.personX=personX;d.personY=personY;d.personScale=personScale;d.textX=textX;d.textY=textY;d.textSize=textSize;d.text=text;d.font=font;d.textColor=textColor;d.bold=bold;return d;}
+  Design copy(){Design d=new Design();d.source=source;d.subject=subject;d.unretouchedSubject=unretouchedSubject;d.background=background;d.blurredBackgrounds=blurredBackgrounds;d.backgroundBlur=backgroundBlur;d.blendProfile=blendProfile;d.lightMatch=lightMatch;d.groundShadow=groundShadow;d.personX=personX;d.personY=personY;d.personScale=personScale;d.textX=textX;d.textY=textY;d.textSize=textSize;d.text=text;d.font=font;d.textColor=textColor;d.bold=bold;return d;}
  }
  final Design design=new Design();boolean before=false,beautyBefore=false;int dragLayer=0;boolean enabled=true;
  private final RectF frame=new RectF();private final ScaleGestureDetector pinch;
@@ -34,7 +34,7 @@ final class PhotoDesignCanvas extends View {
   Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
   c.save();c.clipRect(f);
   if(original||d.subject==null||d.background==null){if(d.source!=null)c.drawBitmap(d.source,null,f,p);c.restore();return;}
-  drawCover(c,d.background,f,p);
+  if(d.backgroundBlur==0||d.blurredBackgrounds==null)drawCover(c,d.background,f,p);else BackgroundDepth.draw(c,d.background,d.blurredBackgrounds,d.backgroundBlur,f);
   float w=f.width()*d.personScale,h=f.height()*d.personScale,cx=f.left+f.width()*d.personX,cy=f.top+f.height()*d.personY;
   SceneBlend.drawSubject(c,d.subject,new RectF(cx-w/2,cy-h/2,cx+w/2,cy+h/2),d.blendProfile,d.lightMatch,d.groundShadow);
   if(d.text!=null&&!d.text.trim().isEmpty()){
