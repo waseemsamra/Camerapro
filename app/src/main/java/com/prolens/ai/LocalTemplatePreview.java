@@ -47,7 +47,7 @@ final class LocalTemplatePreview {
   viewer=new ImageView(host);viewer.setScaleType(ImageView.ScaleType.FIT_CENTER);viewer.setBackgroundColor(0xff08090b);root.addView(viewer,new LinearLayout.LayoutParams(-1,0,1));
   LinearLayout tabs=new LinearLayout(host);before=button("Before",false,()->display(false));after=button("After",true,()->display(true));weighted(tabs,before);weighted(tabs,after);root.addView(tabs);
   change=button("Choose another frame",false,()->{if(!busy)new android.app.AlertDialog.Builder(host).setTitle("Choose frame").setItems(new String[]{"Near start","Middle","Near end"},(d,i)->load(new int[]{15,50,85}[i])).show();});root.addView(change,new LinearLayout.LayoutParams(-1,dp(44)));
-  root.addView(text("Free · processed locally. Approximate theme background only; original clothing stays unchanged. Full AI outfit + scene requires credits.",12,SOFT));
+  root.addView(text("Free · processed locally. Theme-specific sample background; original clothing stays unchanged. Full AI outfit + scene requires credits.",12,SOFT));
   if(continueAi!=null){Button ai=button("Continue to full AI edit",true,()->{if(!closed){dialog.dismiss();continueAi.run();}});LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(48));p.topMargin=dp(4);root.addView(ai,p);}
   dialog.setOnDismissListener(d->{closed=true;worker.shutdownNow();viewer.setImageDrawable(null);recycle(original);recycle(composite);original=null;composite=null;});
   StudioSafeArea.show(dialog,root,BG);load(frame);return dialog;
@@ -83,10 +83,11 @@ final class LocalTemplatePreview {
   for(int i=0;i<confidence.length;i++){confidence[i]=data.getFloat();if(confidence[i]>.55f)people++;}
   if(people<confidence.length*.015f||people>confidence.length*.98f)throw new IllegalArgumentException("No useful portrait mask");
   Bitmap result=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);try{
-   try(InputStream stream=host.getAssets().open("local_template_backgrounds.jpg")){
+   ThemeBackgrounds.Tile tile=ThemeBackgrounds.locate(theme.id);
+   try(InputStream stream=host.getAssets().open(tile.asset)){
     Bitmap atlas=BitmapFactory.decodeStream(stream);if(atlas==null)throw new IllegalArgumentException("Background unavailable");
     try{
-     int col=theme.style%5,row=theme.style/5,aw=atlas.getWidth(),ah=atlas.getHeight();
+     int col=tile.column,row=tile.row,aw=atlas.getWidth(),ah=atlas.getHeight();
      RectF cell=new RectF(Math.round(col*aw/5f)+3,Math.round(row*ah/2f)+3,Math.round((col+1)*aw/5f)-3,Math.round((row+1)*ah/2f)-3);
      float target=w/(float)h;if(cell.width()/cell.height()>target){float diff=(cell.width()-cell.height()*target)/2;cell.left+=diff;cell.right-=diff;}else{float diff=(cell.height()-cell.width()/target)/2;cell.top+=diff;cell.bottom-=diff;}
      Rect crop=new Rect(Math.round(cell.left),Math.round(cell.top),Math.round(cell.right),Math.round(cell.bottom));new Canvas(result).drawBitmap(atlas,crop,new Rect(0,0,w,h),new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG));
