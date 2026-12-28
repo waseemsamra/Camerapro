@@ -13,12 +13,12 @@ import android.view.View;
 final class PhotoDesignCanvas extends View {
  static final int PERSON=1,TEXT=2;
  static final class Design {
-  Bitmap source,subject,background;
+  Bitmap source,subject,unretouchedSubject,background;
   float personX=.5f,personY=.5f,personScale=1f,textX=.5f,textY=.82f,textSize=.065f;
   String text="",font="sans-serif";int textColor=Color.WHITE;boolean bold=true;
-  Design copy(){Design d=new Design();d.source=source;d.subject=subject;d.background=background;d.personX=personX;d.personY=personY;d.personScale=personScale;d.textX=textX;d.textY=textY;d.textSize=textSize;d.text=text;d.font=font;d.textColor=textColor;d.bold=bold;return d;}
+  Design copy(){Design d=new Design();d.source=source;d.subject=subject;d.unretouchedSubject=unretouchedSubject;d.background=background;d.personX=personX;d.personY=personY;d.personScale=personScale;d.textX=textX;d.textY=textY;d.textSize=textSize;d.text=text;d.font=font;d.textColor=textColor;d.bold=bold;return d;}
  }
- final Design design=new Design();boolean before=false;int dragLayer=0;boolean enabled=true;
+ final Design design=new Design();boolean before=false,beautyBefore=false;int dragLayer=0;boolean enabled=true;
  private final RectF frame=new RectF();private final ScaleGestureDetector pinch;
  private float lastX,lastY;
  Runnable onPersonScale;
@@ -28,7 +28,7 @@ final class PhotoDesignCanvas extends View {
   });
  }
  static float clamp(float v,float low,float high){return Math.max(low,Math.min(high,v));}
- @Override protected void onDraw(Canvas c){super.onDraw(c);Bitmap s=design.source;if(s==null||s.isRecycled())return;float scale=Math.min(getWidth()/(float)s.getWidth(),getHeight()/(float)s.getHeight());float w=s.getWidth()*scale,h=s.getHeight()*scale;frame.set((getWidth()-w)/2,(getHeight()-h)/2,(getWidth()+w)/2,(getHeight()+h)/2);drawScene(c,frame,design,before);}
+ @Override protected void onDraw(Canvas c){super.onDraw(c);Bitmap s=design.source;if(s==null||s.isRecycled())return;float scale=Math.min(getWidth()/(float)s.getWidth(),getHeight()/(float)s.getHeight());float w=s.getWidth()*scale,h=s.getHeight()*scale;frame.set((getWidth()-w)/2,(getHeight()-h)/2,(getWidth()+w)/2,(getHeight()+h)/2);Design visible=design;if(beautyBefore&&!before&&design.unretouchedSubject!=null){visible=design.copy();visible.subject=design.unretouchedSubject;}drawScene(c,frame,visible,before);}
  static void drawScene(Canvas c,RectF f,Design d,boolean original){
   Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
   c.save();c.clipRect(f);
