@@ -6,7 +6,8 @@ import android.net.Uri;
 import android.provider.MediaStore;
 import java.io.*;
 final class PhotoStudio {
- static final String[] LOOKS={"Original","Natural Pro","Low Light Rescue","Luxury Editorial","Cinematic","Warm Portrait","Cool Editorial","Black & White","Vivid Travel","Soft Matte","Clean Neutral","Golden Hour","Deep Contrast","Adaptive Natural"};
+ static final int RUNWAY_GLOW=14;
+ static final String[] LOOKS={"Original","Natural Pro","Low Light Rescue","Luxury Editorial","Cinematic","Warm Portrait","Cool Editorial","Black & White","Vivid Travel","Soft Matte","Clean Neutral","Golden Hour","Deep Contrast","Adaptive Natural",RunwayGlow.NAME};
  static int clamp(double a){return (int)Math.max(0,Math.min(255,Math.round(a)));}
  static Bitmap load(Context c,Uri u,int maxPixels) throws IOException {
   BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;try(InputStream in=c.getContentResolver().openInputStream(u)){BitmapFactory.decodeStream(in,null,o);}
@@ -30,6 +31,13 @@ final class PhotoStudio {
  }
  // Non-generative edits. Shadow curve, highlight roll-off, color grading, edge-aware detail.
  static Bitmap render(Bitmap src,int look,float amount,float exposure,float tint,float detail,float denoise,float saturation){
+  if(look!=RUNWAY_GLOW)return renderCore(src,look,amount,exposure,tint,detail,denoise,saturation);
+  Bitmap runway=RunwayGlow.renderPhoto(src,amount);
+  if(exposure==0&&tint==0&&detail==0&&denoise==0&&saturation==1)return runway;
+  try{return renderCore(runway,0,0,exposure,tint,detail,denoise,saturation);}
+  finally{runway.recycle();}
+ }
+ private static Bitmap renderCore(Bitmap src,int look,float amount,float exposure,float tint,float detail,float denoise,float saturation){
   float[] p={0,1,1,0,0,0,0,0}; // lift, contrast, saturation, warmth, green correction, clarity, noise, matte
   switch(look){case 1:p=new float[]{.035f,1.04f,1.02f,.01f,.03f,.16f,.13f,0};break;case 2:p=new float[]{.13f,1.02f,.93f,.015f,.12f,.12f,.38f,0};break;case 3:p=new float[]{.02f,1.13f,.93f,.025f,.02f,.22f,.14f,.025f};break;case 4:p=new float[]{.01f,1.13f,.84f,-.01f,.015f,.18f,.12f,.035f};break;case 5:p=new float[]{.045f,1.01f,1.02f,.055f,.02f,.10f,.13f,0};break;case 6:p=new float[]{.025f,1.08f,.94f,-.05f,.02f,.16f,.12f,0};break;case 7:p=new float[]{.03f,1.16f,0,0,0,.2f,.12f,.015f};break;case 8:p=new float[]{.02f,1.06f,1.22f,.01f,0,.2f,.13f,0};break;case 9:p=new float[]{.035f,.94f,.82f,.01f,0,.05f,.15f,.06f};break;case 10:p=new float[]{.025f,1.02f,.98f,0,.045f,.1f,.15f,0};break;case 11:p=new float[]{.04f,1.04f,1.06f,.075f,.01f,.13f,.12f,0};break;case 12:p=new float[]{.015f,1.23f,1.04f,0,.01f,.25f,.12f,0};break;}
   double[] adaptive=look==13?estimate(src):new double[]{1,1,1,0};

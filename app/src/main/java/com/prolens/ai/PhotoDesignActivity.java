@@ -106,9 +106,9 @@ public final class PhotoDesignActivity extends ComponentActivity {
   if(!faceChecked){controls.addView(label("Finding facial features locally…",13,SOFT));ensureFace();return;}
   if(faceGeometry==null){controls.addView(label("No clear face detected. Use a well-lit, front-facing photo. No filter applied.",13,SOFT));controls.addView(button("Retry face detection",false,()->{faceChecked=false;showTab(3);}));return;}
   controls.addView(label("Professional beauty · face detected",13,GOLD));
-  String[] names={"Off","Natural","Studio","Soft Glam","Editorial","Red Carpet"};
-  int[][] values={{0,0,0,0,0,1},{55,35,0,0,16,0},{76,55,12,10,40,0},{78,53,55,45,48,1},{65,62,24,48,75,2},{88,64,60,78,80,1}};
-  for(int rowIndex=0;rowIndex<2;rowIndex++){LinearLayout presets=row();for(int col=0;col<3;col++){int i=rowIndex*3+col;final int[] v=values[i];boolean active=smoothValue==v[0]&&glowValue==v[1]&&blushValue==v[2]&&lipValue==v[3]&&eyeValue==v[4]&&(lipValue==0||lipShade==v[5]);Button b=button(names[i],active,()->{smoothValue=v[0];glowValue=v[1];blushValue=v[2];lipValue=v[3];eyeValue=v[4];lipShade=v[5];showTab(3);queueBeauty();});b.setTextSize(12);weight(presets,b);}controls.addView(presets);}
+  String[] names={"Off","Natural","Studio","Soft Glam","Editorial","Red Carpet",RunwayGlow.NAME};
+  int[][] values={{0,0,0,0,0,1},{55,35,0,0,16,0},{76,55,12,10,40,0},{78,53,55,45,48,1},{65,62,24,48,75,2},{88,64,60,78,80,1},RunwayGlow.beautyPreset()};
+  for(int rowIndex=0;rowIndex<(names.length+2)/3;rowIndex++){LinearLayout presets=row();for(int col=0;col<3;col++){int i=rowIndex*3+col;if(i>=names.length)break;final int[] v=values[i];boolean active=smoothValue==v[0]&&glowValue==v[1]&&blushValue==v[2]&&lipValue==v[3]&&eyeValue==v[4]&&(lipValue==0||lipShade==v[5]);Button b=button(names[i],active,()->{smoothValue=v[0];glowValue=v[1];blushValue=v[2];lipValue=v[3];eyeValue=v[4];lipShade=v[5];showTab(3);queueBeauty();});b.setTextSize(12);weight(presets,b);}controls.addView(presets);}
   Button compare=button("Face before / after",false,()->{canvas.beautyBefore=!canvas.beautyBefore;comparison(false);status.setText(canvas.beautyBefore?"Original face · same design":"Retouched face · same design");});controls.addView(compare,new LinearLayout.LayoutParams(-1,dp(44)));
   seek("Skin retouch",100,smoothValue,n->{smoothValue=n;queueBeauty();});
   seek("Studio glow",100,glowValue,n->{glowValue=n;queueBeauty();});
