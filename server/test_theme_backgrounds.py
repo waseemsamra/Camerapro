@@ -14,14 +14,17 @@ class ThemeBackgroundTest(unittest.TestCase):
         mapping=(JAVA/"ThemeBackgrounds.java").read_text()
         body=mapping.split("THEME_IDS={",1)[1].split("};",1)[0]
         rows=[re.findall(r'"([^"]+)"',row) for row in re.findall(r'\{([^{}]+)\}',body)]
-        self.assertEqual([len(r) for r in rows],[10]*5)
+        self.assertEqual([len(r) for r in rows],[10]*11)
         self.assertEqual(len(catalog),50)
         flat=[key for row in rows for key in row]
-        self.assertEqual(len(set(flat)),50)
-        self.assertEqual(flat,catalog)
+        self.assertEqual(len(set(flat)),110)
+        self.assertEqual(flat[:50],catalog)
+        extras=re.findall(r'entries.add\(new Entry\("([^"]+)"',(JAVA/"PhotoBackgroundCatalog.java").read_text())
+        self.assertEqual(flat[50:],extras)
+        self.assertEqual(len(extras),60)
         self.assertEqual(rows[3][3],"sport-luxe")
         self.assertEqual(rows[4][8],"electric-sport")
-        for i in range(5):
+        for i in range(11):
             name="local_template_backgrounds"+(f"_{i}" if i else "")+".jpg"
             with (ASSETS/name).open("rb") as f:
                 self.assertEqual(f.read(2),b"\xff\xd8")

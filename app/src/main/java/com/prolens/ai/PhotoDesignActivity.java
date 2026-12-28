@@ -1,0 +1,121 @@
+package com.prolens.ai;
+
+import android.content.Intent;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.*;
+import android.widget.*;
+import androidx.activity.ComponentActivity;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.media3.common.util.UnstableApi;
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.segmentation.Segmentation;
+import com.google.mlkit.vision.segmentation.SegmentationMask;
+import com.google.mlkit.vision.segmentation.Segmenter;
+import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.util.*;
+import java.util.concurrent.*;
+
+@UnstableApi
+public final class PhotoDesignActivity extends ComponentActivity {
+ private static final int BG=0xff101114,PANEL=0xff202228,GOLD=0xffe5c68c,FG=0xfff5f3ef,SOFT=0xffb4b6bd;
+ private final ExecutorService worker=Executors.newSingleThreadExecutor(),thumbWorker=Executors.newSingleThreadExecutor();
+ private final Bitmap[] thumbs=new Bitmap[PhotoBackgroundCatalog.ALL.length];
+ private PhotoDesignCanvas canvas;private TextView status;private LinearLayout controls;
+ private Button before,after,save;private final Button[] tabs=new Button[3];
+ private GridAdapter adapter;private SeekBar personScale;private ActivityResultLauncher<String[]> customPicker;
+ private volatile boolean destroyed=false;private boolean saving=false,preparing=true,loadingBackground=false,backgroundReady=false;private int selectionRevision=0,tab=0;
+ private String selectedId="",selectedName="",category="All";private Uri sourceUri;
+ private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+ private GradientDrawable shape(int fill,int stroke){GradientDrawable g=new GradientDrawable();g.setColor(fill);g.setCornerRadius(dp(12));if(stroke!=0)g.setStroke(dp(1),stroke);return g;}
+ private TextView label(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextColor(color);t.setTextSize(size);t.setPadding(dp(3),dp(3),dp(3),dp(3));return t;}
+ private Button button(String text,boolean primary,Runnable click){Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(13);style(b,primary);b.setMinimumHeight(dp(44));b.setOnClickListener(v->{if(!saving)click.run();});return b;}
+ private void style(Button b,boolean main){b.setBackgroundTintList(null);b.setBackground(shape(main?GOLD:PANEL,main?GOLD:0xff33353b));b.setTextColor(main?BG:FG);}
+ private LinearLayout row(){LinearLayout r=new LinearLayout(this);r.setGravity(Gravity.CENTER_VERTICAL);return r;}
+ private void weight(LinearLayout r,View b){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(44),1);p.setMargins(dp(3),dp(3),dp(3),dp(3));r.addView(b,p);}
+ @Override protected void onCreate(Bundle state){super.onCreate(state);
+  sourceUri=getIntent().getData();customPicker=registerForActivityResult(new ActivityResultContracts.OpenDocument(),uri->{if(uri!=null&&!destroyed)chooseCustom(uri);});
+  if(sourceUri==null){finish();return;}
+  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(BG);root.setPadding(dp(10),dp(6),dp(10),dp(8));
+  LinearLayout header=row();Button back=button("‹",false,this::finish);back.setContentDescription("Back");header.addView(back,new LinearLayout.LayoutParams(dp(48),dp(44)));
+  TextView title=label("Photo design",21,GOLD);title.setPadding(dp(10),0,0,0);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));root.addView(header);
+  canvas=new PhotoDesignCanvas(this);root.addView(canvas,new LinearLayout.LayoutParams(-1,0,1));
+  status=label("Isolating person on your phone…",12,SOFT);status.setMaxLines(2);root.addView(status);
+  LinearLayout comparisons=row();before=button("Before",false,()->comparison(true));after=button("After",true,()->comparison(false));weight(comparisons,before);weight(comparisons,after);root.addView(comparisons);
+  LinearLayout tools=row();String[] names={"Background","Person","Text"};for(int i=0;i<3;i++){final int n=i;tabs[i]=button(names[i],i==0,()->showTab(n));weight(tools,tabs[i]);}root.addView(tools);
+  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);controls=new LinearLayout(this);controls.setOrientation(1);scroll.addView(controls,new ScrollView.LayoutParams(-1,-2));root.addView(scroll,new LinearLayout.LayoutParams(-1,dp(229)));
+  save=button("Save photo copy",true,this::save);save.setEnabled(false);root.addView(save,new LinearLayout.LayoutParams(-1,dp(48)));
+  canvas.onPersonScale=()->{if(personScale!=null)personScale.setProgress(Math.round(canvas.design.personScale*100)-35);};
+  StudioSafeArea.show(this,root,BG);showTab(0);prepare();choosePreset(PhotoBackgroundCatalog.ALL[0]);loadThumbs();
+ }
+ private void comparison(boolean original){canvas.before=original;style(before,original);style(after,!original);canvas.invalidate();}
+ private void refresh(){save.setEnabled(!saving&&!preparing&&!loadingBackground&&backgroundReady&&canvas.design.subject!=null&&canvas.design.background!=null);if(!preparing&&!loadingBackground&&backgroundReady&&!saving&&canvas.design.subject!=null&&canvas.design.background!=null)status.setText(selectedName+" · Processed locally");}
+ private void showTab(int which){tab=which;for(int i=0;i<3;i++)style(tabs[i],i==which);canvas.dragLayer=which==1?PhotoDesignCanvas.PERSON:which==2?PhotoDesignCanvas.TEXT:0;controls.removeAllViews();personScale=null;adapter=null;
+  if(which==0)backgroundPanel();else if(which==1)personPanel();else textPanel();
+ }
+ private void backgroundPanel(){
+  LinearLayout filters=row();Spinner spinner=new Spinner(this);String[] cats=PhotoBackgroundCatalog.categories();ArrayAdapter<String> choices=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,cats);spinner.setAdapter(choices);int position=Arrays.asList(cats).indexOf(category);spinner.setSelection(Math.max(0,position));filters.addView(spinner,new LinearLayout.LayoutParams(0,dp(45),1));
+  Button custom=button("My gallery",false,()->customPicker.launch(new String[]{"image/*"}));filters.addView(custom,new LinearLayout.LayoutParams(dp(118),dp(44)));controls.addView(filters);
+  GridView grid=new GridView(this);grid.setNumColumns(3);grid.setHorizontalSpacing(dp(5));grid.setVerticalSpacing(dp(5));grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);adapter=new GridAdapter();grid.setAdapter(adapter);GridAdapter bound=adapter;
+  grid.setOnItemClickListener((parent,v,pos,id)->{if(!saving)choosePreset(bound.entries.get(pos));});
+  controls.addView(grid,new LinearLayout.LayoutParams(-1,dp(176)));spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int i,long id){category=cats[i];bound.rebuild();}public void onNothingSelected(AdapterView<?> p){}});
+ }
+ private final class GridAdapter extends BaseAdapter{
+  final ArrayList<PhotoBackgroundCatalog.Entry> entries=new ArrayList<>();
+  GridAdapter(){rebuild();}
+  void rebuild(){entries.clear();for(PhotoBackgroundCatalog.Entry e:PhotoBackgroundCatalog.ALL)if("All".equals(category)||category.equals(e.category))entries.add(e);notifyDataSetChanged();}
+  public int getCount(){return entries.size();}public Object getItem(int i){return entries.get(i);}public long getItemId(int i){return entries.get(i).index;}
+  public View getView(int i,View convert,android.view.ViewGroup parent){
+   LinearLayout card;ImageView pic;TextView name;
+   if(convert instanceof LinearLayout){card=(LinearLayout)convert;pic=(ImageView)card.getChildAt(0);name=(TextView)card.getChildAt(1);}
+   else{card=new LinearLayout(PhotoDesignActivity.this);card.setOrientation(1);card.setPadding(dp(3),dp(3),dp(3),dp(3));pic=new ImageView(PhotoDesignActivity.this);pic.setScaleType(ImageView.ScaleType.CENTER_CROP);card.addView(pic,new LinearLayout.LayoutParams(-1,dp(58)));name=label("",11,FG);name.setMaxLines(1);name.setEllipsize(android.text.TextUtils.TruncateAt.END);card.addView(name);}
+   PhotoBackgroundCatalog.Entry e=entries.get(i);card.setBackground(shape(PANEL,e.id.equals(selectedId)?GOLD:0xff33353b));pic.setImageBitmap(thumbs[e.index]);pic.setBackgroundColor(0xff33353b);name.setText(e.name);card.setContentDescription(e.name+" background");return card;
+  }
+ }
+ private SeekBar seek(String title,int max,int init,java.util.function.IntConsumer callback){controls.addView(label(title,13,FG));SeekBar s=new SeekBar(this);s.setMax(max);s.setProgress(init);s.setProgressTintList(android.content.res.ColorStateList.valueOf(GOLD));s.setThumbTintList(android.content.res.ColorStateList.valueOf(GOLD));controls.addView(s,new LinearLayout.LayoutParams(-1,dp(39)));s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int n,boolean user){if(user&&!saving){callback.accept(n);comparison(false);}}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});return s;}
+ private void personPanel(){controls.addView(label("Drag the person on the photo. Pinch or adjust size.",13,SOFT));personScale=seek("Person size",165,Math.round(canvas.design.personScale*100)-35,n->{canvas.design.personScale=(n+35)/100f;canvas.invalidate();});Button reset=button("Reset person",false,()->{canvas.design.personX=.5f;canvas.design.personY=.5f;canvas.design.personScale=1;personScale.setProgress(65);comparison(false);});controls.addView(reset,new LinearLayout.LayoutParams(-1,dp(42)));}
+ private void textPanel(){
+  controls.addView(label("Add text and drag it on the photo",13,SOFT));
+  EditText field=new EditText(this);field.setSingleLine(false);field.setMaxLines(3);field.setTextColor(FG);field.setHintTextColor(SOFT);field.setHint("Enter text");field.setTextSize(15);field.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(120)});field.setText(canvas.design.text);controls.addView(field,new LinearLayout.LayoutParams(-1,dp(50)));
+  field.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int a,int b,int c){if(!saving){canvas.design.text=s.toString();comparison(false);}}public void afterTextChanged(Editable e){}});
+  String[] fontNames={"Modern","Editorial","Condensed","Elegant","Handwritten","Mono"},fonts={"sans-serif","serif","sans-serif-condensed","sans-serif-light","casual","monospace"};
+  LinearLayout fontRow=row();Spinner font=new Spinner(this);font.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,fontNames));font.setSelection(Math.max(0,Arrays.asList(fonts).indexOf(canvas.design.font)));fontRow.addView(font,new LinearLayout.LayoutParams(0,dp(42),1));Button bold=button("Bold",canvas.design.bold,()->{canvas.design.bold=!canvas.design.bold;comparison(false);showTab(2);});fontRow.addView(bold,new LinearLayout.LayoutParams(dp(75),dp(42)));controls.addView(fontRow);
+  font.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int i,long id){if(!saving){canvas.design.font=fonts[i];canvas.invalidate();}}public void onNothingSelected(AdapterView<?> p){}});
+  seek("Text size",150,Math.round(canvas.design.textSize*1000)-30,n->{canvas.design.textSize=(n+30)/1000f;canvas.invalidate();});
+  LinearLayout colors=row();String[] labels={"White","Gold","Black","Pink","Blue"};int[] vals={Color.WHITE,GOLD,Color.BLACK,0xffff70bd,0xff86c8ff};for(int i=0;i<vals.length;i++){final int value=vals[i];Button b=button(labels[i],canvas.design.textColor==value,()->{canvas.design.textColor=value;comparison(false);showTab(2);});b.setTextSize(11);weight(colors,b);}controls.addView(colors);
+ }
+ private void prepare(){
+  worker.execute(()->{Bitmap source=null,person=null;String problem=null;try{source=PhotoStudio.load(getApplicationContext(),sourceUri,3000000);person=cutout(source);}catch(Exception|OutOfMemoryError e){problem=source==null?"Photo could not be read.":"Could not isolate a clear person. Choose another photo.";}
+   final Bitmap s=source,p=person;final String error=problem;runOnUiThread(()->{if(destroyed){recycle(s);recycle(p);return;}preparing=false;canvas.design.source=s;canvas.design.subject=p;canvas.invalidate();if(error!=null){status.setText(error);save.setEnabled(false);}else refresh();});
+  });
+ }
+ static Bitmap cutout(Bitmap source)throws Exception{
+  int w=source.getWidth(),h=source.getHeight();float factor=Math.min(1f,960f/Math.max(w,h));
+  Bitmap small=Bitmap.createScaledBitmap(source,Math.max(1,Math.round(w*factor)),Math.max(1,Math.round(h*factor)),true);
+  Segmenter seg=Segmentation.getClient(new SelfieSegmenterOptions.Builder().setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE).build());
+  float[] values;int mw,mh;try{SegmentationMask mask=Tasks.await(seg.process(InputImage.fromBitmap(small,0)),25,TimeUnit.SECONDS);mw=mask.getWidth();mh=mask.getHeight();if(mw<1||mh<1||(long)mw*mh>4000000)throw new IllegalArgumentException("Mask unavailable");values=new float[mw*mh];ByteBuffer buffer=mask.getBuffer();buffer.rewind();int count=0;for(int i=0;i<values.length;i++){values[i]=buffer.getFloat();if(values[i]>.55f)count++;}if(count<values.length*.015f||count>values.length*.985f)throw new IllegalArgumentException("No useful person mask");}
+  finally{seg.close();if(small!=source)small.recycle();}
+  Bitmap out=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);out.setHasAlpha(true);
+  try{int[] row=new int[w];for(int y=0;y<h;y++){source.getPixels(row,0,w,0,y,w,1);float py=y*(mh-1f)/Math.max(1,h-1);int y0=(int)py,y1=Math.min(mh-1,y0+1);float fy=py-y0;
+   for(int x=0;x<w;x++){float px=x*(mw-1f)/Math.max(1,w-1);int x0=(int)px,x1=Math.min(mw-1,x0+1);float fx=px-x0;float a=(values[y0*mw+x0]*(1-fx)+values[y0*mw+x1]*fx)*(1-fy)+(values[y1*mw+x0]*(1-fx)+values[y1*mw+x1]*fx)*fy;a=Math.max(0,Math.min(1,(a-.20f)/.60f));a=a*a*(3-2*a);row[x]=(Math.round(a*255)<<24)|(row[x]&0xffffff);}out.setPixels(row,0,w,0,y,w,1);}
+  return out;}catch(RuntimeException|OutOfMemoryError e){out.recycle();throw e;}
+ }
+ private Bitmap decodeAtlas(String path)throws Exception{try(InputStream stream=getAssets().open(path)){Bitmap b=BitmapFactory.decodeStream(stream);if(b==null)throw new IllegalArgumentException("Background missing");return b;}}
+ private static Bitmap crop(Bitmap atlas,ThemeBackgrounds.Tile tile){int w=atlas.getWidth(),h=atlas.getHeight(),l=Math.round(tile.column*w/5f)+4,t=Math.round(tile.row*h/2f)+4,r=Math.round((tile.column+1)*w/5f)-4,b=Math.round((tile.row+1)*h/2f)-4;return Bitmap.createBitmap(atlas,l,t,r-l,b-t);}
+ private Bitmap plate(String id)throws Exception{ThemeBackgrounds.Tile tile=ThemeBackgrounds.locate(id);Bitmap atlas=decodeAtlas(tile.asset);try{return crop(atlas,tile);}finally{atlas.recycle();}}
+ private void choosePreset(PhotoBackgroundCatalog.Entry entry){if(saving)return;selectedId=entry.id;selectedName=entry.name;loadingBackground=true;backgroundReady=false;save.setEnabled(false);status.setText("Opening "+entry.name+"…");if(adapter!=null)adapter.notifyDataSetChanged();final int v=++selectionRevision;worker.execute(()->{Bitmap b=null;try{b=plate(entry.id);}catch(Exception|OutOfMemoryError ignored){}deliverBackground(v,b);});}
+ private void chooseCustom(Uri uri){if(saving)return;selectedId="";selectedName="My gallery background";loadingBackground=true;backgroundReady=false;save.setEnabled(false);status.setText("Opening your background locally…");if(adapter!=null)adapter.notifyDataSetChanged();final int v=++selectionRevision;worker.execute(()->{Bitmap b=null;try{b=PhotoStudio.load(getApplicationContext(),uri,3000000);}catch(Exception|OutOfMemoryError ignored){}deliverBackground(v,b);});}
+ private void deliverBackground(int rev,Bitmap bitmap){runOnUiThread(()->{if(destroyed||rev!=selectionRevision){recycle(bitmap);return;}loadingBackground=false;if(bitmap==null){status.setText("Could not open background. Select another scene.");save.setEnabled(false);return;}backgroundReady=true;Bitmap old=canvas.design.background;canvas.design.background=bitmap;comparison(false);recycle(old);if(!preparing&&canvas.design.subject==null)status.setText("No clear person detected. Choose another photo.");else refresh();});}
+ private void loadThumbs(){thumbWorker.execute(()->{Bitmap atlas=null;String last="";try{for(PhotoBackgroundCatalog.Entry e:PhotoBackgroundCatalog.ALL){if(destroyed||Thread.currentThread().isInterrupted())break;ThemeBackgrounds.Tile tile=ThemeBackgrounds.locate(e.id);if(!last.equals(tile.asset)){recycle(atlas);atlas=decodeAtlas(tile.asset);last=tile.asset;}Bitmap p=crop(atlas,tile),thumb=Bitmap.createScaledBitmap(p,140,140,true);if(p!=thumb)p.recycle();runOnUiThread(()->{if(destroyed){recycle(thumb);return;}thumbs[e.index]=thumb;if(adapter!=null&&(e.index%5==4||e.index==thumbs.length-1))adapter.notifyDataSetChanged();});}}catch(Exception|OutOfMemoryError ignored){}finally{recycle(atlas);}});}
+ private void save(){if(saving||preparing||loadingBackground||!backgroundReady||canvas.design.subject==null||canvas.design.background==null)return;saving=true;canvas.enabled=false;comparison(false);save.setEnabled(false);status.setText("Saving your photo design…");PhotoDesignCanvas.Design snapshot=canvas.design.copy();worker.execute(()->{Bitmap result=null;Uri uri=null;try{int w=snapshot.source.getWidth(),h=snapshot.source.getHeight();result=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);PhotoDesignCanvas.drawScene(new Canvas(result),new RectF(0,0,w,h),snapshot,false);uri=PhotoStudio.save(getApplicationContext(),result,"ProLens_Design");}catch(Exception|OutOfMemoryError ignored){}finally{recycle(result);}final Uri done=uri;runOnUiThread(()->{if(destroyed)return;saving=false;canvas.enabled=true;refresh();if(done==null)status.setText("Could not save photo. Try again.");else{setResult(RESULT_OK,new Intent().setData(done).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));status.setText("Saved to gallery · Original kept");Toast.makeText(this,"Photo design saved",Toast.LENGTH_SHORT).show();}});});}
+ private static void recycle(Bitmap b){if(b!=null&&!b.isRecycled())b.recycle();}
+ @Override protected void onDestroy(){destroyed=true;worker.shutdownNow();thumbWorker.shutdownNow();super.onDestroy();}
+}
